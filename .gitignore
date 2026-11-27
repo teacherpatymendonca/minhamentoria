@@ -2,3 +2,7 @@ node_modules/
 app.db
 .vercel
 .DS_Store
+
+# banco de teste e credenciais locais (nunca vao pro GitHub)
+.env*
+*.db
