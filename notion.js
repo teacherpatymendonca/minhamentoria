@@ -94,6 +94,7 @@ const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''
 // ---- cache no banco (evita ir ao Notion a cada abertura de tela e protege contra limite de requisições) ----
 async function prepararTabelasNotion(db) {
   try { await db.execute('ALTER TABLE alunos ADD COLUMN notion_aluno_id TEXT'); } catch (e) {}
+  try { await db.execute('ALTER TABLE alunos ADD COLUMN publico TEXT'); } catch (e) {} // cópia do "Público" do Notion, para o visual
   await db.execute('CREATE TABLE IF NOT EXISTS cache_notion (chave TEXT PRIMARY KEY, valor TEXT NOT NULL, atualizado_em TEXT NOT NULL)');
 }
 
@@ -155,11 +156,19 @@ function contarPacote(pacote, aulas) {
 
 async function lerPagina(id) { return chamar('GET', `/pages/${id}`); }
 
+// "Público" do aluno no Notion (Adulto, Adolescente ou Criança). É a única informação do cadastro usada aqui.
+// Devolve o nome do público, null (campo vazio no Notion) ou undefined (não deu para ler agora: quem chama não apaga nada).
+async function lerPublico(notionAlunoId) {
+  try { return selecao(await lerPagina(notionAlunoId), 'Público'); }
+  catch (e) { if (e.codigo === 'sem_notion' || e.codigo === 'sem_acesso') throw e; return undefined; }
+}
+
 async function lerJornada(notionAlunoId) {
   const filtroAluno = { property: 'Aluno', relation: { contains: notionAlunoId } };
-  const [linhasPacotes, linhasAulas] = await Promise.all([
+  const [linhasPacotes, linhasAulas, publico] = await Promise.all([
     consultar(FONTES.pacotes, filtroAluno),
     consultar(FONTES.aulas, filtroAluno, [{ property: 'Data', direction: 'descending' }]),
+    lerPublico(notionAlunoId),
   ]);
 
   const pacotes = linhasPacotes.map((l) => {
@@ -207,6 +216,7 @@ async function lerJornada(notionAlunoId) {
   }
 
   return {
+    publico,
     pacote: contarPacote(pacote, aulas),
     aulas: visiveis.map((a) => ({
       id: a.id,
@@ -226,7 +236,7 @@ const chaveJornada = (notionAlunoId) => 'jornada:' + notionAlunoId;
 const jornadaComCache = (db, notionAlunoId, opcoes) => comCache(db, chaveJornada(notionAlunoId), () => lerJornada(notionAlunoId), opcoes);
 
 module.exports = {
-  configurado, prepararTabelasNotion, listarAlunosNotion, sugerirVinculo, jornadaComCache,
+  configurado, prepararTabelasNotion, listarAlunosNotion, sugerirVinculo, jornadaComCache, lerPublico,
   // para testes:
   usarBuscaDeTeste, lerJornada, contarPacote, FONTES,
 };

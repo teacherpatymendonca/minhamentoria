@@ -38,6 +38,8 @@ try{
   if(_m === 'claro' || _m === 'escuro'){ try{ sessionStorage.setItem('aluno-tema', _m === 'claro' ? 'light' : 'dark'); }catch(e){} }
 }catch(e){}
 if(!_visual){ try{ var _g = localStorage.getItem('aluno-visual'); if(_g === 'infantil' || _g === 'padrao') _visual = _g; }catch(e){} }
+// Sem escolha própria do aluno: se o cadastro (Notion) diz "Criança", abre no visual divertido já na primeira pintura.
+if(!_visual){ try{ if(localStorage.getItem('aluno-publico') === 'Criança') _visual = 'infantil'; }catch(e){} }
 if(_visual === 'infantil'){
   document.documentElement.setAttribute('data-tema', 'infantil');
   carregarFonteInfantil();
@@ -634,13 +636,16 @@ function atualizarBotaoVisual(){
   b.title = rotulo;
 }
 
-function aplicarVisual(visual){
+// persistir=false: troca automática pelo cadastro (Público no Notion). Não grava como "escolha do aluno".
+function aplicarVisual(visual, persistir = true){
   const html = document.documentElement;
   if(visual === 'infantil'){ html.setAttribute('data-tema', 'infantil'); carregarFonteInfantil(); }
   else { html.removeAttribute('data-tema'); }
-  try{ localStorage.setItem('aluno-visual', visual); }catch(e){}
-  // Atualiza o ?tema= da URL, senão ao recarregar o valor antigo da URL (que tem prioridade) desfaria a troca.
-  try{ const u = new URL(location.href); u.searchParams.set('tema', visual); history.replaceState(history.state, '', u); }catch(e){}
+  if(persistir){
+    try{ localStorage.setItem('aluno-visual', visual); }catch(e){}
+    // Atualiza o ?tema= da URL, senão ao recarregar o valor antigo da URL (que tem prioridade) desfaria a troca.
+    try{ const u = new URL(location.href); u.searchParams.set('tema', visual); history.replaceState(history.state, '', u); }catch(e){}
+  }
   aplicarTextosDoModo();
   aplicarTema(temaAtual());
   if(visual === 'infantil') emojisGrandes(); else { desfazerEmojisGrandes(); limparCelebracoes(); }
@@ -653,6 +658,16 @@ function aplicarVisual(visual){
 }
 
 function alternarVisual(){ aplicarVisual(ehInfantil() ? 'padrao' : 'infantil'); }
+
+// O cadastro do aluno (Público no Notion) escolhe o visual enquanto o próprio aluno não tiver escolhido um.
+function aplicarPublico(publico){
+  let explicito = null;
+  try{ explicito = localStorage.getItem('aluno-visual'); }catch(e){}
+  try{ if(publico === 'Criança') localStorage.setItem('aluno-publico', 'Criança'); else localStorage.removeItem('aluno-publico'); }catch(e){}
+  if(explicito === 'infantil' || explicito === 'padrao') return;
+  const devia = publico === 'Criança';
+  if(devia !== ehInfantil()) aplicarVisual(devia ? 'infantil' : 'padrao', false);
+}
 atualizarBotaoVisual();
 
 const params = new URLSearchParams(location.search);
@@ -678,6 +693,7 @@ async function iniciar(){
   }
   const d = await r.json();
   sessaoId = d.sessao.id;
+  aplicarPublico(d.publico);
   render(d);
 }
 

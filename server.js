@@ -46,6 +46,13 @@ function responderJSONComCookie(res, status, obj, cookie) {
   res.end(JSON.stringify(obj));
 }
 
+// Guarda a cópia do "Público" do Notion (só escreve se mudou). O app só LÊ o Notion; isto é o banco do próprio app.
+async function guardarPublico(aluno, publico) {
+  const novo = publico || null;
+  if (publico === undefined || novo === (aluno.publico || null)) return;
+  await db.execute({ sql: 'UPDATE alunos SET publico = ? WHERE id = ?', args: [novo, aluno.id] });
+}
+
 // Traduz o resultado de resolverAluno() para a resposta HTTP de erro (404 = link desconhecido, 401 = precisa entrar).
 function negarAcesso(res, r) {
   return responderJSON(res, r.erro === 'aluno' ? 404 : 401, { erro: r.erro });
@@ -121,7 +128,7 @@ const server = http.createServer(async (req, res) => {
       const respostas = await db.execute({ sql: 'SELECT campo_id, valor FROM respostas WHERE sessao_id = ?', args: [s.id] });
       const mapaRespostas = {};
       respostas.rows.forEach((row) => { mapaRespostas[row.campo_id] = row.valor; });
-           return responderJSON(res, 200, { nome: aluno.rows[0].nome, data_inicio: aluno.rows[0].data_inicio, sessao: { id: s.id, titulo: s.titulo, conteudo_html: s.conteudo_html, data_sessao: s.data_sessao, finalizada_em: s.finalizada_em }, respostas: mapaRespostas });
+           return responderJSON(res, 200, { nome: aluno.rows[0].nome, publico: aluno.rows[0].publico || null, data_inicio: aluno.rows[0].data_inicio, sessao: { id: s.id, titulo: s.titulo, conteudo_html: s.conteudo_html, data_sessao: s.data_sessao, finalizada_em: s.finalizada_em }, respostas: mapaRespostas });
     }
       if (rota === '/api/salvar' && req.method === 'POST') {
       const { codigo, sessao_id, campo_id, valor } = await lerCorpo(req);
@@ -146,7 +153,7 @@ const server = http.createServer(async (req, res) => {
       const quem = await acesso.resolverAluno(db, req, codigo);
       if (quem.erro) return negarAcesso(res, quem);
       const sessoes = await db.execute({ sql: 'SELECT id, titulo, criada_em, finalizada_em FROM sessoes WHERE aluno_id = ? ORDER BY criada_em DESC', args: [quem.aluno.id] });
-      return responderJSON(res, 200, { nome: quem.aluno.nome, via: quem.via, sessoes: sessoes.rows });
+      return responderJSON(res, 200, { nome: quem.aluno.nome, publico: quem.aluno.publico || null, via: quem.via, sessoes: sessoes.rows });
     }
       if (rota === '/api/renomear-aluno' && req.method === 'POST') {
       const { senha, aluno_id, nome, data_inicio } = await lerCorpo(req);
@@ -216,6 +223,7 @@ const server = http.createServer(async (req, res) => {
       if (!quem.aluno.notion_aluno_id) return responderJSON(res, 200, { vinculado: false });
       try {
         const jornada = await notion.jornadaComCache(db, quem.aluno.notion_aluno_id);
+        await guardarPublico(quem.aluno, jornada.publico);
         return responderJSON(res, 200, { vinculado: true, ...jornada });
       } catch (e) {
         console.error('[NOTION] falha ao ler a jornada:', e.codigo || '', String(e.message || e));
@@ -240,11 +248,16 @@ const server = http.createServer(async (req, res) => {
           const id = String(notion_aluno_id || '').trim();
           if (id && !/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(id)) return responderJSON(res, 400, { erro: 'id' });
           await db.execute({ sql: 'UPDATE alunos SET notion_aluno_id = ? WHERE id = ?', args: [id || null, aluno_id] });
+          // já traz o "Público" (Adulto, Adolescente, Criança) para o visual certo desde a primeira abertura
+          let publicoNotion = null; // desvincular: limpa; erro de leitura: não mexe no que já está guardado
+          if (id) { try { publicoNotion = await notion.lerPublico(id); } catch (e) { publicoNotion = undefined; } }
+          await guardarPublico(aluno, publicoNotion);
           return responderJSON(res, 200, { ok: true });
         }
         if (acao === 'sincronizar') {
           if (!aluno.notion_aluno_id) return responderJSON(res, 400, { erro: 'sem_vinculo' });
           const j = await notion.jornadaComCache(db, aluno.notion_aluno_id, { forcar: true });
+          await guardarPublico(aluno, j.publico);
           return responderJSON(res, 200, { ok: true, aulas: j.aulas.length, pacote: !!j.pacote, desatualizado: j.desatualizado });
         }
         return responderJSON(res, 404, { erro: 'acao' });

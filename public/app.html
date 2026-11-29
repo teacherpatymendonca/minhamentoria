@@ -25,6 +25,7 @@ try{
   if(_m === 'claro' || _m === 'escuro'){ try{ sessionStorage.setItem('aluno-tema', _m === 'claro' ? 'light' : 'dark'); }catch(e){} }
 }catch(e){}
 if(!_visual){ try{ var _g = localStorage.getItem('aluno-visual'); if(_g === 'infantil' || _g === 'padrao') _visual = _g; }catch(e){} }
+if(!_visual){ try{ if(localStorage.getItem('aluno-publico') === 'Criança') _visual = 'infantil'; }catch(e){} }
 if(_visual === 'infantil'){ document.documentElement.setAttribute('data-tema', 'infantil'); carregarFonteInfantil(); }
 try{
   var temaSalvo = sessionStorage.getItem('aluno-tema');
@@ -65,6 +66,12 @@ try{
   .botoes{display:flex; flex-wrap:wrap; gap:10px; margin-top:8px;}
   .recado{margin:14px 0 0 0; padding:14px 16px; background:var(--amber-2); border-left:4px solid var(--amber-bold); border-radius:0 var(--raio-caixa) var(--raio-caixa) 0; font-family:var(--font-display); font-style:italic; line-height:1.55;}
   .recado .rotulo{display:block; font-style:normal; margin-bottom:6px;}
+  .falar{display:inline-flex; align-items:center; gap:6px; margin:0 0 10px 0; padding:8px 16px; min-height:44px; font-family:var(--font-label); font-weight:800; font-style:normal; font-size:15px; color:var(--ink-amber); background:var(--superficie); border:3px solid var(--amber-bold); border-radius:var(--raio-pilula); box-shadow:0 4px 0 var(--amber-bold); cursor:pointer; transition:transform .08s ease, box-shadow .08s ease, background .15s ease;}
+  .falar:active{transform:translateY(4px); box-shadow:0 0 0 var(--amber-bold);}
+  .falar.falando{background:var(--amber-1);}
+  .falar:focus-visible{outline:3px solid var(--ink-amber); outline-offset:3px;}
+  @media (prefers-reduced-motion: reduce){ .falar{transition:none;} }
+  .recado .falar{display:flex;}
   .cartao p, .recado, .mini-cartao{overflow-wrap:anywhere;}
   .aviso-amostra{text-align:center; margin:0 0 12px 0;}
   /* linha do tempo: uma linha vertical com um marcador por aula (estrela no visual divertido) */
@@ -144,6 +151,8 @@ const T = {
   recado: 'A note from Teacher Paty',
   licao: 'Homework',
   makeup: 'Make-up',
+  ouvir: 'Listen',
+  ouvirRotulo: "Listen to Teacher Paty's note",
   abrirMaterial: 'Open the lesson material',
   abrirMaterialNome: (titulo) => `Open: ${titulo}`,
   sair: 'Sign out of this device',
@@ -190,6 +199,49 @@ function alternarVisual(){
 aplicarTema(temaAtual());
 atualizarBotaoVisual();
 
+// O cadastro do aluno (Público no Notion) escolhe o visual enquanto o próprio aluno não tiver escolhido um.
+function aplicarPublico(publico){
+  let explicito = null;
+  try{ explicito = localStorage.getItem('aluno-visual'); }catch(e){}
+  try{ if(publico === 'Criança') localStorage.setItem('aluno-publico', 'Criança'); else localStorage.removeItem('aluno-publico'); }catch(e){}
+  if(explicito === 'infantil' || explicito === 'padrao') return;
+  const devia = publico === 'Criança';
+  if(devia === ehInfantil()) return;
+  const html = document.documentElement;
+  if(devia){ html.setAttribute('data-tema', 'infantil'); carregarFonteInfantil(); } else { html.removeAttribute('data-tema'); }
+  aplicarTema(temaAtual());
+  atualizarBotaoVisual();
+}
+
+// ---- Áudio do recado da professora (só no visual divertido): voz do próprio navegador, nada gravado ----
+const podeFalar = 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+let vozFalar;
+function escolherVoz(){
+  if(vozFalar !== undefined) return vozFalar;
+  const vozes = speechSynthesis.getVoices();
+  if(!vozes.length) return undefined;
+  vozFalar = vozes.find(v => v.lang && v.lang.toLowerCase() === 'en-gb') || vozes.find(v => v.lang && v.lang.toLowerCase().startsWith('en')) || null;
+  return vozFalar;
+}
+function falarNota(btn){
+  if(btn.classList.contains('falando')){ speechSynthesis.cancel(); btn.classList.remove('falando'); return; }
+  const aula = dados && dados.jornada && dados.jornada.aulas && dados.jornada.aulas[0];
+  if(!aula || !aula.resumo) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(aula.resumo);
+  u.lang = 'en-GB';
+  u.rate = 0.85;
+  const voz = escolherVoz();
+  if(voz) u.voice = voz;
+  u.onend = u.onerror = () => btn.classList.remove('falando');
+  btn.classList.add('falando');
+  speechSynthesis.speak(u);
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-falar-nota]');
+  if(b) falarNota(b);
+});
+
 // ---- Dados e telas ----
 let dados = null;
 
@@ -204,6 +256,7 @@ async function iniciar(){
     if(!r.ok) throw new Error('http ' + r.status);
     dados = await r.json();
   }catch(e){ mostrarMsg(T.erro); return; }
+  aplicarPublico(dados.publico);
   if(secao === 'home' || secao === 'journey'){ await carregarJornada(); }
   render();
 }
@@ -332,7 +385,7 @@ function aulaAberta(a){
     <p class="rotulo">${esc(T.ultimaAula)} · ${esc(fmtData(a.data))}</p>
     <h2>${esc(a.nome)} ${marca}</h2>
     ${a.topicos ? `<p class="rotulo mini">${esc(T.topicos)}</p><p>${textoLongo(a.topicos)}</p>` : ''}
-    ${a.resumo ? `<blockquote class="recado"><span class="rotulo mini">${esc(T.recado)}</span>${textoLongo(a.resumo)}</blockquote>` : ''}
+    ${a.resumo ? `<blockquote class="recado"><span class="rotulo mini">${esc(T.recado)}</span>${ehInfantil() && podeFalar ? `<button type="button" class="falar" data-falar-nota aria-label="${esc(T.ouvirRotulo)}">🔊 ${esc(T.ouvir)}</button>` : ''}${textoLongo(a.resumo)}</blockquote>` : ''}
     ${a.licao ? `<p class="rotulo mini">${esc(T.licao)}</p><p>${textoLongo(a.licao)}</p>` : ''}
     ${materiais ? `<div class="botoes">${materiais}</div>` : ''}
   </div></li>`;

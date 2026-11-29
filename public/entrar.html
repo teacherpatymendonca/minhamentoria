@@ -10,6 +10,7 @@
 // Aplica o visual salvo (clássico x divertido, claro x escuro) antes de desenhar, como nas outras páginas.
 var _visual = null;
 try{ _visual = localStorage.getItem('aluno-visual'); }catch(e){}
+if(_visual !== 'infantil' && _visual !== 'padrao'){ _visual = null; try{ if(localStorage.getItem('aluno-publico') === 'Criança') _visual = 'infantil'; }catch(e){} }
 if(_visual === 'infantil'){
   document.documentElement.setAttribute('data-tema', 'infantil');
   try{ var f = document.createElement('link'); f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@400..900&display=swap'; document.head.appendChild(f); }catch(e){}
