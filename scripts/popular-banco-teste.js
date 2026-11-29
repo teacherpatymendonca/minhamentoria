@@ -88,6 +88,7 @@ async function main() {
   ]) { try { await db.execute(sql); } catch (e) {} }
   await db.execute(`CREATE TABLE IF NOT EXISTS respostas (id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL, campo_id TEXT NOT NULL, valor TEXT NOT NULL, atualizada_em TEXT NOT NULL, UNIQUE(sessao_id, campo_id), FOREIGN KEY (sessao_id) REFERENCES sessoes(id))`);
   await require('../acesso').prepararTabelasAcesso(db); // colunas de e-mail/acesso e tabelas de links e sessões
+  await require('../notion').prepararTabelasNotion(db); // vínculo com o Notion e cache
 
   // Limpa só os alunos fictícios de rodadas anteriores (código começa com "teste-").
   const antigos = await db.execute("SELECT id FROM alunos WHERE codigo LIKE 'teste-%'");

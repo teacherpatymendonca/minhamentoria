@@ -390,6 +390,7 @@ function renderizar(){
         <div class="link-box" onclick="event.stopPropagation(); copiar('${link}')" title="Toque para copiar">${link}</div>
         <p class="small">${formatarData(a.data_inicio) ? 'Aluno(a) desde ' + formatarData(a.data_inicio) : 'Data de início não informada'}</p>
         ${blocoAcesso(a)}
+        ${blocoNotion(a)}
         <div class="aluno-acoes">
           <button class="ghost" onclick="renomearAluno(${a.id}, '${a.nome.replace(/'/g,"")}', '${a.data_inicio || ''}')">Renomear</button>
           <button class="ghost danger" onclick="deletarAluno(${a.id}, '${a.nome.replace(/'/g,"")}')">Deletar aluno</button>
@@ -436,6 +437,67 @@ function blocoAcesso(a){
       ${botaoEncerrar}
     </div>
   </div>`;
+}
+
+// ---- Notion (somente leitura): cada aluno do app é ligado ao registro dele na tabela Alunos do Notion ----
+function blocoNotion(a){
+  if(!dadosPainel.notion_configurado){
+    return `<div class="acesso-box" onclick="event.stopPropagation()"><p><strong>Notion:</strong> <span class="small">ainda não configurado neste ambiente (falta o token da integração).</span></p></div>`;
+  }
+  const vinculado = !!a.notion_aluno_id;
+  return `<div class="acesso-box" onclick="event.stopPropagation()">
+    <p><strong>Notion:</strong> ${vinculado ? '✓ vinculado' : '<span class="small">não vinculado (a aba Journey fica em "em breve")</span>'}</p>
+    <div class="aluno-acoes">
+      <button class="ghost" onclick="vincularNotion(${a.id})">${vinculado ? 'Trocar vínculo' : 'Vincular ao Notion'}</button>
+      ${vinculado ? `<button class="ghost" onclick="sincronizarNotion(${a.id})">Atualizar do Notion agora</button>
+      <button class="ghost danger" onclick="desvincularNotion(${a.id}, '${a.nome.replace(/'/g,"")}')">Desvincular</button>` : ''}
+    </div>
+  </div>`;
+}
+
+function chamarNotion(acao, corpo){
+  return fetch('/api/notion/' + acao, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ senha: senhaAtual, ...corpo }) });
+}
+
+async function erroNotion(r){
+  let d = {}; try{ d = await r.json(); }catch(e){}
+  if(d.erro === 'sem_notion') return 'O token do Notion não está configurado neste ambiente.';
+  if(d.codigo === 'sem_acesso') return 'O Notion recusou o acesso. Confira se a integração foi compartilhada com a página "2027 — The Fluent Self" e com o banco Alunos.';
+  if(d.codigo === 'indisponivel') return 'Não consegui falar com o Notion agora. Tente de novo em instantes.';
+  return 'Erro ao falar com o Notion. Tente de novo.';
+}
+
+async function vincularNotion(alunoId){
+  const r = await chamarNotion('alunos', { aluno_id: alunoId });
+  if(!r.ok){ await modalAlerta(await erroNotion(r)); return; }
+  const d = await r.json();
+  if(!d.alunos.length){ await modalAlerta('Não encontrei nenhum aluno no Notion. Confira se o banco Alunos foi compartilhado com a integração.'); return; }
+  const a = dadosPainel.alunos.find(x => x.id === alunoId);
+  const valores = await modalFormulario([
+    { chave: 'notion', label: `Quem é "${a.nome}" no Notion?`, tipo: 'select', valor: a.notion_aluno_id || d.sugestao || d.alunos[0].id,
+      opcoes: d.alunos.map(n => [n.id, n.nome + (n.publico ? ` · ${n.publico}` : '') + (n.tipo && n.tipo !== 'Individual' ? ` · ${n.tipo}` : '')]) },
+  ], { mensagem: d.sugestao ? 'Já deixei selecionado o aluno com nome parecido. Confira antes de salvar.' : 'Escolha o aluno correspondente na lista do Notion.', confirmarTexto: 'Vincular' });
+  if(!valores) return;
+  const rv = await chamarNotion('vincular', { aluno_id: alunoId, notion_aluno_id: valores.notion });
+  if(!rv.ok){ await modalAlerta('Erro ao vincular. Tente de novo.'); return; }
+  await recarregar();
+}
+
+async function desvincularNotion(alunoId, nome){
+  const ok = await modalConfirmar(`Desvincular "${nome}" do Notion?\n\nA aba Journey dele volta a ficar "em breve". Nada é apagado no Notion.`, { confirmarTexto: 'Desvincular' });
+  if(!ok) return;
+  const r = await chamarNotion('vincular', { aluno_id: alunoId, notion_aluno_id: '' });
+  if(!r.ok){ await modalAlerta('Erro ao desvincular. Tente de novo.'); return; }
+  await recarregar();
+}
+
+async function sincronizarNotion(alunoId){
+  const r = await chamarNotion('sincronizar', { aluno_id: alunoId });
+  if(!r.ok){ await modalAlerta(await erroNotion(r)); return; }
+  const d = await r.json();
+  await modalAlerta(d.desatualizado
+    ? 'O Notion não respondeu agora; o aluno continua vendo a última cópia guardada.'
+    : `Atualizado. Li ${d.aulas} aula${d.aulas === 1 ? '' : 's'} visível${d.aulas === 1 ? '' : 'is'} para o aluno${d.pacote ? ' e o pacote.' : ', mas ainda não há pacote.'}`);
 }
 
 function chamarAcesso(acao, corpo){

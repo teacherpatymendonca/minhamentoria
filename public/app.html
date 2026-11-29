@@ -60,6 +60,27 @@ try{
   .passos strong{display:block; font-family:var(--font-display); font-weight:800; color:var(--charcoal);}
   .passos span.det{font-size:14px; color:var(--cinza-texto,#6b7178);}
   .amostra{display:inline-block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-amber); background:var(--amber-1); border-radius:var(--raio-pilula); padding:3px 10px; margin:0 0 12px 0;}
+  .cartao h2 .etiqueta, .mini-cartao .etiqueta{display:inline-block; vertical-align:middle; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--sobre-destaque); background:var(--amber-bold); border-radius:var(--raio-pilula); padding:3px 10px; margin-left:6px;}
+  .rotulo.mini{margin:14px 0 4px 0;}
+  .botoes{display:flex; flex-wrap:wrap; gap:10px; margin-top:8px;}
+  .recado{margin:14px 0 0 0; padding:14px 16px; background:var(--amber-2); border-left:4px solid var(--amber-bold); border-radius:0 var(--raio-caixa) var(--raio-caixa) 0; font-family:var(--font-display); font-style:italic; line-height:1.55;}
+  .recado .rotulo{display:block; font-style:normal; margin-bottom:6px;}
+  .cartao p, .recado, .mini-cartao{overflow-wrap:anywhere;}
+  .aviso-amostra{text-align:center; margin:0 0 12px 0;}
+  /* linha do tempo: uma linha vertical com um marcador por aula (estrela no visual divertido) */
+  .trilha{list-style:none; margin:0 0 20px 0; padding:0 0 0 26px; border-left:3px solid var(--line); position:relative;}
+  .trilha > li{position:relative; margin:0 0 16px 0;}
+  .trilha .cartao{margin:0;}
+  .aula::before{content:''; position:absolute; left:-37px; top:26px; width:16px; height:16px; border-radius:50%; background:var(--amber-bold); border:3px solid var(--bg-pagina);}
+  .aula.compacta::before{top:18px; width:12px; height:12px; left:-35px; background:var(--muted-pagina);}
+  [data-tema="infantil"] .aula::before{content:'★'; width:auto; height:auto; border:0; border-radius:0; background:none; color:#FFC94D; font-size:26px; line-height:1; left:-43px; top:20px; text-shadow:0 1px 0 rgba(74,35,90,0.5);}
+  [data-tema="infantil"] .aula.compacta::before{font-size:20px; left:-40px; top:14px; color:#FFC94D; background:none;}
+  .mini-cartao{background:var(--amber-3); border-radius:var(--raio-caixa); padding:12px 16px; box-shadow:var(--sombra-card); color:var(--charcoal);}
+  .mini-data{display:block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-amber);}
+  .mini-topicos{display:block; font-size:14px; color:var(--cinza-texto,#6b7178);}
+  .trilha-arco{margin:0 0 10px -26px !important; padding-left:26px; color:var(--cor-cabecalho);}
+  .trilha-arco strong{display:block; font-family:var(--font-display); font-size:17px;}
+  .trilha-arco span{display:block; font-size:14px; opacity:.8;}
   .sair{text-align:center; margin:8px 0 0 0;}
   .link-sair{background:none; border:none; padding:6px; font:inherit; font-size:14px; color:var(--cor-cabecalho); opacity:.75; text-decoration:underline; cursor:pointer;}
   .link-sair:hover{opacity:1;}
@@ -114,6 +135,17 @@ const T = {
   goalsTitulo: () => ehInfantil() ? 'My stars' : 'Goals',
   goalsCartao: 'Your goals are on their way',
   goalsTexto: "Soon you'll see your semester goal and every milestone you reach.",
+  jornadaErroTitulo: "We couldn't load your lessons",
+  jornadaErroTexto: 'Please try again in a moment.',
+  semAulasTitulo: 'Your first lessons will appear here',
+  semAulasTexto: "After each lesson you'll find the topics, a note from Teacher Paty and your homework here.",
+  ultimaAula: 'Latest lesson',
+  topicos: 'Topics',
+  recado: 'A note from Teacher Paty',
+  licao: 'Homework',
+  makeup: 'Make-up',
+  abrirMaterial: 'Open the lesson material',
+  abrirMaterialNome: (titulo) => `Open: ${titulo}`,
   sair: 'Sign out of this device',
   visualLigar: '🎨 Fun mode',
   visualDesligar: 'Classic mode'
@@ -172,7 +204,46 @@ async function iniciar(){
     if(!r.ok) throw new Error('http ' + r.status);
     dados = await r.json();
   }catch(e){ mostrarMsg(T.erro); return; }
+  if(secao === 'home' || secao === 'journey'){ await carregarJornada(); }
   render();
+}
+
+// Aulas e pacote vêm do Notion (o servidor guarda uma cópia por poucos minutos). Se não houver vínculo ou o
+// Notion estiver fora do ar, a tela continua funcionando, só sem essa parte.
+async function carregarJornada(){
+  if(demo){ dados.jornada = JORNADA_DEMO; return; }
+  try{
+    const r = await fetch('/api/jornada' + (codigo ? '?codigo=' + encodeURIComponent(codigo) : ''));
+    if(r.status === 401){ location.replace('/entrar'); return; }
+    if(r.ok) dados.jornada = await r.json();
+    else dados.jornadaErro = true;
+  }catch(e){ dados.jornadaErro = true; }
+}
+
+// Exemplo só para ver o desenho (?demo=1). Nada disso vem do Notion.
+const JORNADA_DEMO = {
+  vinculado: true,
+  pacote: { nome: '1st semester', contratadas: 32, consumidas: 14, restam: 18, inicio: '2027-02-01', fim: '2027-07-15' },
+  aulas: [
+    { id:'d1', nome:'Planning a trip to Canterbury', data:'2027-03-18', reposicao:false,
+      topicos:'Present perfect for experiences · asking for directions',
+      resumo:'You did a great job telling me about your trip. Remember: "I have been to Canterbury", not "I have gone". Next week we will practise with real photos!',
+      licao:'Write five sentences about places you have visited.',
+      arco:{ id:'a1', nome:'Travel English', objetivo:'Talk about trips and ask for help while travelling.' },
+      materiais:[{ titulo:'Trip vocabulary slides', url:'https://example.com/' }] },
+    { id:'d2', nome:'At the airport', data:'2027-03-11', reposicao:false, topicos:'Check-in vocabulary · polite requests', resumo:'', licao:'', arco:{ id:'a1', nome:'Travel English', objetivo:'' }, materiais:[] },
+    { id:'d3', nome:'Hotel conversations', data:'2027-03-08', reposicao:true, topicos:'Booking a room · making a complaint politely', resumo:'', licao:'', arco:{ id:'a1', nome:'Travel English', objetivo:'' }, materiais:[] },
+    { id:'d4', nome:'Introductions and small talk', data:'2027-03-01', reposicao:false, topicos:'Present simple · talking about routines', resumo:'', licao:'', arco:null, materiais:[] }
+  ]
+};
+
+const parteData = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null; };
+function fmtData(iso, comAno){
+  const d = parteData(iso);
+  if(!d) return '';
+  const opcoes = { month:'short', day:'numeric' };
+  if(comAno || d.getFullYear() !== new Date().getFullYear()) opcoes.year = 'numeric';
+  return d.toLocaleDateString('en-US', opcoes);
 }
 
 function cabecalho(titulo, subtitulo){
@@ -220,26 +291,82 @@ function cartaoExercicios(){
     <a class="botao" href="${hrefBase}sessao=${encodeURIComponent(sessoes[0].id)}">${esc(T.exBotaoRever)}</a></div>`;
 }
 
-// Pacote e próximos passos só aparecem quando houver dados. Os dados reais chegam com o Notion (etapas
-// seguintes); por enquanto só existem com ?demo=1, pra dar pra ver o desenho.
-function dadosPacote(){ return demo ? { feitas:14, total:32 } : (dados.pacote || null); }
+// Pacote e próximos passos só aparecem quando houver dados (vindos do Notion, ou do exemplo com ?demo=1).
+function jornadaOk(){ return dados.jornada && dados.jornada.vinculado ? dados.jornada : null; }
+function dadosPacote(){
+  const j = jornadaOk();
+  const p = j && j.pacote;
+  return p && p.contratadas ? { feitas: p.consumidas, total: p.contratadas, restam: p.restam, inicio: p.inicio, fim: p.fim } : null;
+}
 function dadosProximos(){
-  return demo ? [
-    { icone:'🗓️', titulo:'Make-up lesson to schedule', detalhe:'Please schedule by Dec 10' },
-    { icone:'📝', titulo:'Homework', detalhe:'Write five sentences with was and were' }
-  ] : (dados.proximos || []);
+  const itens = [];
+  const j = jornadaOk();
+  // A reposição a agendar entra na Etapa 5 (faltas e reposições); por enquanto só existe no exemplo.
+  if(demo) itens.push({ icone:'🗓️', titulo:'Make-up lesson to schedule', detalhe:'Please schedule by Dec 10' });
+  const ultima = j && j.aulas && j.aulas[0];
+  if(ultima && ultima.licao) itens.push({ icone:'📝', titulo:'Homework', detalhe: ultima.licao });
+  return itens;
 }
 
 function cartaoPacote(){
   const p = dadosPacote();
   if(!p) return '';
-  const pct = Math.round(p.feitas / p.total * 100);
+  const pct = Math.min(100, Math.round(p.feitas / p.total * 100));
+  const periodo = p.inicio && p.fim ? `${fmtData(p.inicio, true)} – ${fmtData(p.fim, true)}` : '';
   return `<div class="cartao">
     ${demo ? `<span class="amostra">${esc(T.amostra)}</span>` : ''}
     <p class="rotulo">${esc(T.pacoteKicker)}</p>
     <p class="numero-grande">${esc(T.pacoteNumeros(p.feitas, p.total))}</p>
     <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.feitas}"><span style="width:${pct}%"></span></div>
-    <p class="legenda">${esc(T.pacoteRestam(p.total - p.feitas))}</p></div>`;
+    <p class="legenda">${esc(T.pacoteRestam(p.restam))}${periodo ? ' · ' + esc(periodo) : ''}</p></div>`;
+}
+
+// ---- Journey: linha do tempo das aulas (a mais recente primeiro; só ela vem aberta) ----
+function textoLongo(t){ return esc(t).replace(/\n/g, '<br>'); }
+
+function aulaAberta(a){
+  const marca = a.reposicao ? `<span class="etiqueta">${esc(T.makeup)}</span>` : '';
+  const materiais = (a.materiais || []).map(m =>
+    `<a class="botao" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc((a.materiais.length > 1 && m.titulo) ? T.abrirMaterialNome(m.titulo) : T.abrirMaterial)}</a>`).join(' ');
+  return `<li class="aula"><div class="cartao">
+    <p class="rotulo">${esc(T.ultimaAula)} · ${esc(fmtData(a.data))}</p>
+    <h2>${esc(a.nome)} ${marca}</h2>
+    ${a.topicos ? `<p class="rotulo mini">${esc(T.topicos)}</p><p>${textoLongo(a.topicos)}</p>` : ''}
+    ${a.resumo ? `<blockquote class="recado"><span class="rotulo mini">${esc(T.recado)}</span>${textoLongo(a.resumo)}</blockquote>` : ''}
+    ${a.licao ? `<p class="rotulo mini">${esc(T.licao)}</p><p>${textoLongo(a.licao)}</p>` : ''}
+    ${materiais ? `<div class="botoes">${materiais}</div>` : ''}
+  </div></li>`;
+}
+
+function aulaCompacta(a){
+  const marca = a.reposicao ? `<span class="etiqueta">${esc(T.makeup)}</span>` : '';
+  return `<li class="aula compacta"><div class="mini-cartao">
+    <span class="mini-data">${esc(fmtData(a.data))}</span>
+    <strong>${esc(a.nome)}</strong> ${marca}
+    ${a.topicos ? `<span class="mini-topicos">${esc(a.topicos)}</span>` : ''}
+  </div></li>`;
+}
+
+function linhaDoTempo(aulas){
+  if(!aulas.length) return cartaoEmBreve('📚', T.semAulasTitulo, T.semAulasTexto);
+  let arcoAtual;
+  let html = '<ol class="trilha">';
+  aulas.forEach((a, i) => {
+    const arcoId = a.arco ? a.arco.id : null;
+    if(arcoId !== arcoAtual){
+      if(a.arco) html += `<li class="trilha-arco"><strong>${esc(a.arco.nome)}</strong>${a.arco.objetivo ? `<span>${esc(a.arco.objetivo)}</span>` : ''}</li>`;
+      arcoAtual = arcoId;
+    }
+    html += i === 0 ? aulaAberta(a) : aulaCompacta(a);
+  });
+  return html + '</ol>';
+}
+
+function viewJourney(){
+  if(dados.jornadaErro) return cartaoEmBreve('🌤️', T.jornadaErroTitulo, T.jornadaErroTexto);
+  const j = jornadaOk();
+  if(!j) return cartaoEmBreve('🧭', T.journeyCartao, T.journeyTexto);
+  return cartaoPacote() + linhaDoTempo(j.aulas || []);
 }
 
 function cartaoProximos(){
@@ -260,7 +387,7 @@ function render(){
   let titulo, subtitulo = '', corpo;
   if(secao === 'journey'){
     titulo = T.journeyTitulo();
-    corpo = cartaoEmBreve('🧭', T.journeyCartao, T.journeyTexto);
+    corpo = viewJourney();
   } else if(secao === 'goals'){
     titulo = T.goalsTitulo();
     corpo = cartaoEmBreve('⭐', T.goalsCartao, T.goalsTexto);

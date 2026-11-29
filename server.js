@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { createClient } = require('@libsql/client');
 const acesso = require('./acesso');
+const notion = require('./notion');
 
 const db = process.env.TURSO_URL
   ? createClient({ url: process.env.TURSO_URL, authToken: process.env.TURSO_TOKEN })
@@ -36,6 +37,7 @@ async function prepararBanco() {
   try { await db.execute('ALTER TABLE sessoes ADD COLUMN vista_em TEXT'); } catch (e) {}
   await db.execute(`CREATE TABLE IF NOT EXISTS respostas (id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL, campo_id TEXT NOT NULL, valor TEXT NOT NULL, atualizada_em TEXT NOT NULL, UNIQUE(sessao_id, campo_id), FOREIGN KEY (sessao_id) REFERENCES sessoes(id))`);
   await acesso.prepararTabelasAcesso(db);
+  await notion.prepararTabelasNotion(db);
 }
 
 // Resposta JSON com cabeçalhos extras (usada para entregar o cookie de sessão).
@@ -86,7 +88,7 @@ const server = http.createServer(async (req, res) => {
       if (senha !== SENHA_PAINEL) return responderJSON(res, 403, { erro: 'senha' });
       const alunos = await db.execute('SELECT * FROM alunos ORDER BY criado_em DESC');
       const sessoes = await db.execute('SELECT id, aluno_id, titulo, criada_em, finalizada_em, vista_em, data_sessao FROM sessoes ORDER BY criada_em DESC');
-      return responderJSON(res, 200, { alunos: alunos.rows, sessoes: sessoes.rows, acessos: await acesso.contarAcessosAtivos(db) });
+      return responderJSON(res, 200, { alunos: alunos.rows, sessoes: sessoes.rows, acessos: await acesso.contarAcessosAtivos(db), notion_configurado: notion.configurado() });
     }
     if (rota === '/api/criar-sessao' && req.method === 'POST') {
       const { senha, aluno_id, titulo, conteudo_html, data_sessao } = await lerCorpo(req);
@@ -204,6 +206,52 @@ const server = http.createServer(async (req, res) => {
       if (check.rows.length === 0) return responderJSON(res, 403, { erro: 'nao autorizado' });
       await db.execute({ sql: 'UPDATE sessoes SET finalizada_em = ? WHERE id = ?', args: [new Date().toISOString(), sessao_id] });
       return responderJSON(res, 200, { ok: true });
+    }
+
+    // ---- Notion (Etapa 4): o app só LÊ. A jornada do aluno vem do Notion, com cache de poucos minutos. ----
+    if (rota === '/api/jornada' && req.method === 'GET') {
+      const quem = await acesso.resolverAluno(db, req, url.searchParams.get('codigo'));
+      if (quem.erro) return negarAcesso(res, quem);
+      if (!notion.configurado()) return responderJSON(res, 200, { vinculado: false, motivo: 'sem_notion' });
+      if (!quem.aluno.notion_aluno_id) return responderJSON(res, 200, { vinculado: false });
+      try {
+        const jornada = await notion.jornadaComCache(db, quem.aluno.notion_aluno_id);
+        return responderJSON(res, 200, { vinculado: true, ...jornada });
+      } catch (e) {
+        console.error('[NOTION] falha ao ler a jornada:', e.codigo || '', String(e.message || e));
+        return responderJSON(res, 502, { erro: 'notion' });
+      }
+    }
+    // Painel (senha): lista os alunos do Notion, vincula/desvincula e força uma leitura nova.
+    if (rota.startsWith('/api/notion/') && req.method === 'POST') {
+      const { senha, aluno_id, notion_aluno_id } = await lerCorpo(req);
+      if (senha !== SENHA_PAINEL) return responderJSON(res, 403, { erro: 'senha' });
+      if (!notion.configurado()) return responderJSON(res, 400, { erro: 'sem_notion' });
+      const acao = rota.slice('/api/notion/'.length);
+      const found = aluno_id ? await db.execute({ sql: 'SELECT * FROM alunos WHERE id = ?', args: [aluno_id] }) : { rows: [] };
+      const aluno = found.rows[0];
+      try {
+        if (acao === 'alunos') {
+          const lista = await notion.listarAlunosNotion();
+          return responderJSON(res, 200, { alunos: lista, sugestao: aluno ? notion.sugerirVinculo(aluno.nome, lista) : null });
+        }
+        if (!aluno) return responderJSON(res, 404, { erro: 'aluno' });
+        if (acao === 'vincular') {
+          const id = String(notion_aluno_id || '').trim();
+          if (id && !/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(id)) return responderJSON(res, 400, { erro: 'id' });
+          await db.execute({ sql: 'UPDATE alunos SET notion_aluno_id = ? WHERE id = ?', args: [id || null, aluno_id] });
+          return responderJSON(res, 200, { ok: true });
+        }
+        if (acao === 'sincronizar') {
+          if (!aluno.notion_aluno_id) return responderJSON(res, 400, { erro: 'sem_vinculo' });
+          const j = await notion.jornadaComCache(db, aluno.notion_aluno_id, { forcar: true });
+          return responderJSON(res, 200, { ok: true, aulas: j.aulas.length, pacote: !!j.pacote, desatualizado: j.desatualizado });
+        }
+        return responderJSON(res, 404, { erro: 'acao' });
+      } catch (e) {
+        console.error('[NOTION] falha (painel):', e.codigo || '', String(e.message || e));
+        return responderJSON(res, 502, { erro: 'notion', codigo: e.codigo || null });
+      }
     }
 
     // ---- Acesso por link mágico (Etapa 3) ----
