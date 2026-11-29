@@ -151,6 +151,16 @@ const T = {
   recado: 'A note from Teacher Paty',
   licao: 'Homework',
   makeup: 'Make-up',
+  reposKicker: 'Make-up lessons',
+  reposAgendarTitulo: 'Make-up lesson to schedule',
+  reposAgendarDetalhe: (aula, prazo) => `For the lesson on ${aula}. Please schedule by ${prazo}.`,
+  reposAgendada: (d) => `Make-up lesson on ${d}`,
+  reposDaAula: (aula) => `For the lesson on ${aula}`,
+  reposCanceladaTitulo: (aula) => `The lesson on ${aula} was cancelled`,
+  reposCanceladaDetalhe: "Let's find a new time together.",
+  reposCanceladaDetalhePrazo: (prazo) => `Let's find a new time together, by ${prazo}.`,
+  pacoteReposicoes: (n) => `${n} make-up ${n === 1 ? 'lesson' : 'lessons'} to schedule`,
+  ate: (d) => `by ${d}`,
   ouvir: 'Listen',
   ouvirRotulo: "Listen to Teacher Paty's note",
   abrirMaterial: 'Open the lesson material',
@@ -277,6 +287,11 @@ async function carregarJornada(){
 const JORNADA_DEMO = {
   vinculado: true,
   pacote: { nome: '1st semester', contratadas: 32, consumidas: 14, restam: 18, inicio: '2027-02-01', fim: '2027-07-15' },
+  reposicoes: [
+    { tipo:'falta', dataAula:'2027-03-10', prazo:'2027-04-09', agendadaEm:null },
+    { tipo:'cancelada', dataAula:'2027-03-12', prazo:null, agendadaEm:null },
+    { tipo:'falta', dataAula:'2027-03-02', prazo:'2027-04-01', agendadaEm:'2027-03-25' }
+  ],
   aulas: [
     { id:'d1', nome:'Planning a trip to Canterbury', data:'2027-03-18', reposicao:false,
       topicos:'Present perfect for experiences · asking for directions',
@@ -351,11 +366,17 @@ function dadosPacote(){
   const p = j && j.pacote;
   return p && p.contratadas ? { feitas: p.consumidas, total: p.contratadas, restam: p.restam, inicio: p.inicio, fim: p.fim } : null;
 }
+// Reposição a agendar (com a data limite), reposição já marcada, ou aula cancelada pela professora (sem prazo).
+function itemReposicao(r){
+  const aula = fmtData(r.dataAula);
+  if(r.agendadaEm) return { icone:'📅', titulo: T.reposAgendada(fmtData(r.agendadaEm)), detalhe: T.reposDaAula(aula) };
+  if(r.tipo === 'cancelada') return { icone:'🔄', titulo: T.reposCanceladaTitulo(aula), detalhe: r.prazo ? T.reposCanceladaDetalhePrazo(fmtData(r.prazo)) : T.reposCanceladaDetalhe };
+  return { icone:'🗓️', titulo: T.reposAgendarTitulo, detalhe: T.reposAgendarDetalhe(aula, fmtData(r.prazo)) };
+}
+function dadosReposicoes(){ const j = jornadaOk(); return j && j.reposicoes ? j.reposicoes : []; }
 function dadosProximos(){
-  const itens = [];
+  const itens = dadosReposicoes().map(itemReposicao);
   const j = jornadaOk();
-  // A reposição a agendar entra na Etapa 5 (faltas e reposições); por enquanto só existe no exemplo.
-  if(demo) itens.push({ icone:'🗓️', titulo:'Make-up lesson to schedule', detalhe:'Please schedule by Dec 10' });
   const ultima = j && j.aulas && j.aulas[0];
   if(ultima && ultima.licao) itens.push({ icone:'📝', titulo:'Homework', detalhe: ultima.licao });
   return itens;
@@ -366,12 +387,24 @@ function cartaoPacote(){
   if(!p) return '';
   const pct = Math.min(100, Math.round(p.feitas / p.total * 100));
   const periodo = p.inicio && p.fim ? `${fmtData(p.inicio, true)} – ${fmtData(p.fim, true)}` : '';
+  // Terceiro número do pacote: reposições a agendar, com a data limite mais próxima (as já marcadas não entram).
+  const aAgendar = dadosReposicoes().filter(r => !r.agendadaEm);
+  const prazos = aAgendar.map(r => r.prazo).filter(Boolean).sort();
+  const linhaRepos = aAgendar.length
+    ? `<p class="legenda">${esc(T.pacoteReposicoes(aAgendar.length))}${prazos.length ? ' · ' + esc(T.ate(fmtData(prazos[0]))) : ''}</p>` : '';
   return `<div class="cartao">
     ${demo ? `<span class="amostra">${esc(T.amostra)}</span>` : ''}
     <p class="rotulo">${esc(T.pacoteKicker)}</p>
     <p class="numero-grande">${esc(T.pacoteNumeros(p.feitas, p.total))}</p>
     <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.feitas}"><span style="width:${pct}%"></span></div>
-    <p class="legenda">${esc(T.pacoteRestam(p.restam))}${periodo ? ' · ' + esc(periodo) : ''}</p></div>`;
+    <p class="legenda">${esc(T.pacoteRestam(p.restam))}${periodo ? ' · ' + esc(periodo) : ''}</p>${linhaRepos}</div>`;
+}
+
+function cartaoReposicoes(){
+  const itens = dadosReposicoes().map(itemReposicao);
+  if(!itens.length) return '';
+  return `<div class="cartao"><p class="rotulo">${esc(T.reposKicker)}</p>
+    <ul class="passos">${itens.map(i => `<li><span class="ico" aria-hidden="true">${esc(i.icone)}</span><div><strong>${esc(i.titulo)}</strong><span class="det">${esc(i.detalhe)}</span></div></li>`).join('')}</ul></div>`;
 }
 
 // ---- Journey: linha do tempo das aulas (a mais recente primeiro; só ela vem aberta) ----
@@ -419,7 +452,7 @@ function viewJourney(){
   if(dados.jornadaErro) return cartaoEmBreve('🌤️', T.jornadaErroTitulo, T.jornadaErroTexto);
   const j = jornadaOk();
   if(!j) return cartaoEmBreve('🧭', T.journeyCartao, T.journeyTexto);
-  return cartaoPacote() + linhaDoTempo(j.aulas || []);
+  return cartaoPacote() + cartaoReposicoes() + linhaDoTempo(j.aulas || []);
 }
 
 function cartaoProximos(){

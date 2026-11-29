@@ -222,9 +222,11 @@ const server = http.createServer(async (req, res) => {
       if (!notion.configurado()) return responderJSON(res, 200, { vinculado: false, motivo: 'sem_notion' });
       if (!quem.aluno.notion_aluno_id) return responderJSON(res, 200, { vinculado: false });
       try {
-        const jornada = await notion.jornadaComCache(db, quem.aluno.notion_aluno_id);
-        await guardarPublico(quem.aluno, jornada.publico);
-        return responderJSON(res, 200, { vinculado: true, ...jornada });
+        const hoje = notion.hojeBR();
+        const bruto = await notion.brutoComCache(db, quem.aluno.notion_aluno_id, hoje);
+        await guardarPublico(quem.aluno, bruto.publico);
+        // As regras de prazo contam em dias, então o cálculo roda a cada pedido (sobre a cópia guardada do Notion).
+        return responderJSON(res, 200, { vinculado: true, ...notion.montarJornada(bruto, hoje), desatualizado: bruto.desatualizado });
       } catch (e) {
         console.error('[NOTION] falha ao ler a jornada:', e.codigo || '', String(e.message || e));
         return responderJSON(res, 502, { erro: 'notion' });
@@ -256,9 +258,18 @@ const server = http.createServer(async (req, res) => {
         }
         if (acao === 'sincronizar') {
           if (!aluno.notion_aluno_id) return responderJSON(res, 400, { erro: 'sem_vinculo' });
-          const j = await notion.jornadaComCache(db, aluno.notion_aluno_id, { forcar: true });
-          await guardarPublico(aluno, j.publico);
-          return responderJSON(res, 200, { ok: true, aulas: j.aulas.length, pacote: !!j.pacote, desatualizado: j.desatualizado });
+          const hoje = notion.hojeBR();
+          const bruto = await notion.brutoComCache(db, aluno.notion_aluno_id, hoje, { forcar: true });
+          await guardarPublico(aluno, bruto.publico);
+          const j = notion.montarJornada(bruto, hoje);
+          return responderJSON(res, 200, { ok: true, aulas: j.aulas.length, pacote: !!j.pacote, reposicoes: j.reposicoes.length, desatualizado: bruto.desatualizado });
+        }
+        // Conferência da professora: como cada aula entrou na conta do pacote (inclui a exceção; nunca vai ao aluno).
+        if (acao === 'conferir') {
+          if (!aluno.notion_aluno_id) return responderJSON(res, 400, { erro: 'sem_vinculo' });
+          const hoje = notion.hojeBR();
+          const bruto = await notion.brutoComCache(db, aluno.notion_aluno_id, hoje);
+          return responderJSON(res, 200, { ...notion.conferirJornada(bruto, hoje), desatualizado: bruto.desatualizado });
         }
         return responderJSON(res, 404, { erro: 'acao' });
       } catch (e) {

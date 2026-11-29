@@ -93,7 +93,7 @@
   @keyframes modal-entra{ from{opacity:0; transform:scale(.97) translateY(6px);} to{opacity:1; transform:scale(1) translateY(0);} }
   .modal-overlay{position:fixed; inset:0; background:rgba(43,36,34,0.6); display:flex; align-items:center; justify-content:center; padding:20px; z-index:300;}
   .modal-overlay.hidden{display:none;}
-  .modal-caixa{background:var(--amber-3); border-radius:16px; padding:28px 30px; max-width:420px; width:100%; box-shadow:0 1px 3px rgba(43,36,34,0.08), 0 20px 45px -22px rgba(103,0,16,0.4); animation:modal-entra .2s ease;}
+  .modal-caixa{max-height:90vh; overflow:auto; background:var(--amber-3); border-radius:16px; padding:28px 30px; max-width:420px; width:100%; box-shadow:0 1px 3px rgba(43,36,34,0.08), 0 20px 45px -22px rgba(103,0,16,0.4); animation:modal-entra .2s ease;}
   .modal-mensagem{margin:0; font-size:15px; line-height:1.55; white-space:pre-line;}
   .modal-campos label{display:block; font-weight:700; font-size:13px; margin:14px 0 6px 0;}
   .modal-acoes{display:flex; gap:8px; justify-content:flex-end; margin-top:22px;}
@@ -449,7 +449,8 @@ function blocoNotion(a){
     <p><strong>Notion:</strong> ${vinculado ? '✓ vinculado' : '<span class="small">não vinculado (a aba Journey fica em "em breve")</span>'}</p>
     <div class="aluno-acoes">
       <button class="ghost" onclick="vincularNotion(${a.id})">${vinculado ? 'Trocar vínculo' : 'Vincular ao Notion'}</button>
-      ${vinculado ? `<button class="ghost" onclick="sincronizarNotion(${a.id})">Atualizar do Notion agora</button>
+      ${vinculado ? `<button class="ghost" onclick="conferirNotion(${a.id})">Conferir contagem do pacote</button>
+      <button class="ghost" onclick="sincronizarNotion(${a.id})">Atualizar do Notion agora</button>
       <button class="ghost danger" onclick="desvincularNotion(${a.id}, '${a.nome.replace(/'/g,"")}')">Desvincular</button>` : ''}
     </div>
   </div>`;
@@ -491,13 +492,45 @@ async function desvincularNotion(alunoId, nome){
   await recarregar();
 }
 
+// Conferência da contagem do pacote: aula por aula, como entrou na conta. Só a professora vê isto (a exceção
+// concedida aparece aqui e nunca na tela do aluno).
+function dmy(iso){ const d = iso ? formatarData(String(iso).slice(0, 10)) : null; return d || '?'; }
+function efeitoTexto(d){
+  const exc = d.motivo === 'excecao' ? '  [exceção concedida: tratada como falta justificada, fora do limite mensal]'
+    : d.motivo === 'cancelada_com_aviso' ? '  [dupla/grupo: aula inteira cancelada com aviso, fora do limite mensal]' : '';
+  switch(d.efeito){
+    case 'consome': return 'consome 1 aula';
+    case 'futura': return 'ainda não aconteceu (não consome)';
+    case 'reposta': return `reposta em ${dmy(d.reposicaoEm)}: a falta não consome, a reposição consome${exc}`;
+    case 'reposicao_agendada': return `reposição marcada para ${dmy(d.reposicaoEm)} (ainda não consome)${exc}`;
+    case 'reposicao_pendente': return (d.prazo ? `reposição pendente até ${dmy(d.prazo)} (não consome)` : 'reposição pendente, sem prazo (não consome)') + exc;
+    case 'perdida': return 'aula perdida: ' + ({ sem_aviso: 'falta sem aviso', alem_do_limite: 'além do limite mensal de reposições', dupla_grupo: 'dupla/grupo não tem reposição' }[d.motivo] || 'sem direito a reposição') + ' (consome 1 aula)';
+    case 'perdida_prazo': return `prazo vencido em ${dmy(d.prazo)}: aula perdida (consome 1 aula)${exc}`;
+    default: return 'situação não reconhecida, ignorada';
+  }
+}
+async function conferirNotion(alunoId){
+  const r = await chamarNotion('conferir', { aluno_id: alunoId });
+  if(!r.ok){ await modalAlerta(await erroNotion(r)); return; }
+  const c = await r.json();
+  const cab = [
+    c.pacote ? `${c.pacote.nome || 'Pacote'}: ${c.consumidas} de ${c.pacote.contratadas} aulas consumidas, restam ${c.restam}.` : 'Sem pacote cadastrado no Notion para este aluno.',
+    `Tipo: ${c.tipo}. Limite: ${c.limiteMensal ? c.limiteMensal + ' reposição(ões) por mês' + (c.pacote && c.pacote.porSemana != null ? ` (${c.pacote.porSemana} aula(s) por semana)` : '') : 'sem limite (falta "Aulas por semana" no pacote)'}.`,
+    `Hoje: ${dmy(c.hoje)}${c.desatualizado ? ' (o Notion não respondeu agora; usei a última cópia)' : ''}.`,
+  ].join('\n');
+  const linhas = c.detalhes.length
+    ? c.detalhes.map(d => `${dmy(d.data)}  ${d.situacao || '(sem situação)'}  →  ${efeitoTexto(d)}`).join('\n')
+    : 'Nenhuma aula registrada no período do pacote.';
+  await modalAlerta(cab + '\n\n' + linhas);
+}
+
 async function sincronizarNotion(alunoId){
   const r = await chamarNotion('sincronizar', { aluno_id: alunoId });
   if(!r.ok){ await modalAlerta(await erroNotion(r)); return; }
   const d = await r.json();
   await modalAlerta(d.desatualizado
     ? 'O Notion não respondeu agora; o aluno continua vendo a última cópia guardada.'
-    : `Atualizado. Li ${d.aulas} aula${d.aulas === 1 ? '' : 's'} visível${d.aulas === 1 ? '' : 'is'} para o aluno${d.pacote ? ' e o pacote.' : ', mas ainda não há pacote.'}`);
+    : `Atualizado. Li ${d.aulas} aula${d.aulas === 1 ? '' : 's'} visível${d.aulas === 1 ? '' : 'is'} para o aluno${d.pacote ? ' e o pacote' : ', mas ainda não há pacote'}${d.reposicoes ? `; ${d.reposicoes} reposição(ões) em aberto` : ''}.`);
 }
 
 function chamarAcesso(acao, corpo){
