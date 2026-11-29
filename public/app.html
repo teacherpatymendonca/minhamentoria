@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Fluent Self</title>
+<meta name="robots" content="noindex">
+<script>
+// Mesmo mecanismo do aluno.html: visual clássico x divertido (localStorage) e claro/escuro (sessionStorage),
+// aplicados antes de a página desenhar pra não piscar o tema errado.
+function carregarFonteInfantil(){
+  try{
+    if(document.getElementById('fonte-infantil')) return;
+    var f = document.createElement('link'); f.id = 'fonte-infantil'; f.rel = 'stylesheet';
+    f.href = 'https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,400..900;1,400..900&display=swap';
+    document.head.appendChild(f);
+  }catch(e){}
+}
+var _visual = null;
+try{
+  var _q = new URLSearchParams(location.search);
+  var _t = _q.get('tema');
+  if(_t === 'infantil' || _t === 'padrao'){ _visual = _t; try{ localStorage.setItem('aluno-visual', _t); }catch(e){} }
+  var _m = _q.get('modo');
+  if(_m === 'claro' || _m === 'escuro'){ try{ sessionStorage.setItem('aluno-tema', _m === 'claro' ? 'light' : 'dark'); }catch(e){} }
+}catch(e){}
+if(!_visual){ try{ var _g = localStorage.getItem('aluno-visual'); if(_g === 'infantil' || _g === 'padrao') _visual = _g; }catch(e){} }
+if(_visual === 'infantil'){ document.documentElement.setAttribute('data-tema', 'infantil'); carregarFonteInfantil(); }
+try{
+  var temaSalvo = sessionStorage.getItem('aluno-tema');
+  if(temaSalvo) document.documentElement.setAttribute('data-theme', temaSalvo);
+  else if(document.documentElement.getAttribute('data-tema') === 'infantil') document.documentElement.setAttribute('data-theme', 'light');
+}catch(e){}
+</script>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23cb4c46'/%3E%3Crect x='20' y='14' width='9' height='36' rx='2' fill='%23fff'/%3E%3Crect x='20' y='14' width='28' height='9' rx='2' fill='%23fff'/%3E%3Crect x='20' y='30' width='22' height='9' rx='2' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600..900;1,9..144,600..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/tema.css">
+<style>
+  .conteudo{max-width:640px; margin:0 auto; padding:0 20px;}
+  .cartao{background:var(--amber-3); border-radius:var(--raio-card); padding:28px 30px; margin:0 0 20px 0; box-shadow:var(--sombra-card); border-top:4px solid var(--amber-bold); position:relative;}
+  .rotulo{font-family:var(--font-label); font-weight:700; font-size:11.5px; letter-spacing:0.12em; text-transform:uppercase; color:var(--ink-amber); margin:0 0 8px 0;}
+  [data-tema="infantil"] .rotulo{font-size:14px; letter-spacing:0.01em; text-transform:none;}
+  .cartao h2{font-family:var(--font-display); font-weight:800; font-size:24px; line-height:1.2; margin:0 0 6px 0; color:var(--charcoal);}
+  .cartao p{margin:0 0 14px 0; color:var(--charcoal);}
+  .cartao .suave{color:var(--cinza-texto,#6b7178); font-size:14px;}
+  .barra{height:10px; border-radius:999px; background:var(--amber-1); overflow:hidden; margin:6px 0 8px 0;}
+  .barra > span{display:block; height:100%; background:var(--amber-bold); border-radius:999px;}
+  .legenda{font-family:var(--font-label); font-weight:700; font-size:12px; letter-spacing:0.04em; color:var(--ink-amber); margin:0 0 16px 0;}
+  .botao{display:inline-block; font-family:var(--font-label); font-weight:700; font-size:13px; letter-spacing:0.06em; text-transform:uppercase; background:var(--amber-bold); border:none; color:var(--sobre-destaque); padding:14px 28px; border-radius:var(--raio-botao); cursor:pointer; text-decoration:none;}
+  .botao:hover{background:var(--amber-2); color:var(--charcoal);}
+  .botao:focus-visible{outline:3px solid var(--ink-amber); outline-offset:2px;}
+  [data-tema="infantil"] .botao{font-size:16px; letter-spacing:0.01em; text-transform:none; font-weight:900; box-shadow:0 4px 0 rgba(74,35,90,0.35);}
+  .numero-grande{font-family:var(--font-display); font-weight:900; font-size:34px; line-height:1.1; color:var(--charcoal); margin:0 0 2px 0;}
+  .passos{list-style:none; padding:0; margin:0;}
+  .passos li{display:flex; gap:14px; align-items:flex-start; padding:12px 0; border-top:1px solid var(--line);}
+  .passos li:first-child{border-top:0; padding-top:0;}
+  .passos .ico{font-size:24px; line-height:1.2;}
+  .passos strong{display:block; font-family:var(--font-display); font-weight:800; color:var(--charcoal);}
+  .passos span.det{font-size:14px; color:var(--cinza-texto,#6b7178);}
+  .amostra{display:inline-block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-amber); background:var(--amber-1); border-radius:var(--raio-pilula); padding:3px 10px; margin:0 0 12px 0;}
+  .vazio{text-align:center;}
+  .vazio .emoji{font-size:44px; line-height:1; margin-bottom:10px;}
+</style>
+</head>
+<body>
+<button class="tema-toggle" id="tema-toggle" onclick="alternarTema()" aria-label="Alternar modo claro ou escuro" title="Alternar modo claro ou escuro">
+  <svg id="icone-tema" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+</button>
+<button class="visual-toggle" id="visual-toggle" type="button" onclick="alternarVisual()" aria-pressed="false"></button>
+
+<div id="app"><div class="msg">Loading...</div></div>
+
+<script>
+const NOME_APP = 'The Fluent Self';
+const NOME_PROFESSOR = 'Teacher Paty Mendonça';
+
+const params = new URLSearchParams(location.search);
+const codigo = params.get('codigo');
+const demo = params.get('demo') === '1';
+const secao = ({ '/home':'home', '/journey':'journey', '/goals':'goals' })[location.pathname.replace(/\/+$/, '')] || 'home';
+
+function ehInfantil(){ return document.documentElement.getAttribute('data-tema') === 'infantil'; }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+
+// Todo texto que o aluno vê fica aqui, em inglês. Alguns têm versão pro visual divertido.
+const T = {
+  carregando: 'Loading...',
+  linkInvalido: "This link doesn't look right. Please ask Teacher Paty for your link.",
+  erro: 'Something went wrong. Please refresh the page.',
+  oi: (nome) => ehInfantil() ? `Hi, ${nome}! 🌟` : `Hi, ${nome}!`,
+  boasVindas: 'Welcome back to your learning space.',
+  exKicker: () => ehInfantil() ? 'Missions' : 'Exercises',
+  exContinue: 'Pick up where you left off',
+  exTudoFeito: "You're all caught up!",
+  exTudoFeitoTexto: 'Great work. You can always go back and review.',
+  exNenhum: 'Your first exercises will show up here soon.',
+  exBotao: () => ehInfantil() ? "Let's play!" : 'Open exercises',
+  exBotaoRever: 'Review exercises',
+  progresso: (f, t) => ehInfantil() ? `${f} of ${t} ${t === 1 ? 'mission' : 'missions'} completed` : `${f} of ${t} ${t === 1 ? 'session' : 'sessions'} completed`,
+  pacoteKicker: 'Your package',
+  pacoteNumeros: (f, t) => `${f} of ${t} lessons`,
+  pacoteRestam: (n) => `${n} ${n === 1 ? 'lesson' : 'lessons'} left`,
+  proximosKicker: 'Coming up',
+  amostra: 'Sample data · preview only',
+  journeyTitulo: () => ehInfantil() ? 'My path' : 'Journey',
+  journeyCartao: 'Your journey is on its way',
+  journeyTexto: "Soon you'll see your lessons, your package and what comes next, all in one place.",
+  goalsTitulo: () => ehInfantil() ? 'My stars' : 'Goals',
+  goalsCartao: 'Your goals are on their way',
+  goalsTexto: "Soon you'll see your semester goal and every milestone you reach.",
+  visualLigar: '🎨 Fun mode',
+  visualDesligar: 'Classic mode'
+};
+
+// ---- Claro/escuro e visual divertido: mesma lógica do aluno.html ----
+const TEMA_STORAGE_KEY = 'aluno-tema';
+const ICONE_SOL = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
+const ICONE_LUA = '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="currentColor" stroke="none"/>';
+function temaAtual(){
+  const padrao = ehInfantil() ? 'light' : 'dark';
+  try{ return sessionStorage.getItem(TEMA_STORAGE_KEY) || padrao; }catch(e){ return padrao; }
+}
+function aplicarTema(tema){
+  document.documentElement.setAttribute('data-theme', tema);
+  const icone = document.getElementById('icone-tema');
+  if(icone) icone.innerHTML = tema === 'light' ? ICONE_LUA : ICONE_SOL;
+}
+function alternarTema(){
+  const novo = temaAtual() === 'light' ? 'dark' : 'light';
+  try{ sessionStorage.setItem(TEMA_STORAGE_KEY, novo); }catch(e){}
+  aplicarTema(novo);
+}
+function atualizarBotaoVisual(){
+  const b = document.getElementById('visual-toggle');
+  const on = ehInfantil();
+  b.textContent = on ? T.visualDesligar : T.visualLigar;
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  b.setAttribute('aria-label', on ? 'Classic mode' : 'Fun mode');
+}
+function alternarVisual(){
+  const visual = ehInfantil() ? 'padrao' : 'infantil';
+  const html = document.documentElement;
+  if(visual === 'infantil'){ html.setAttribute('data-tema', 'infantil'); carregarFonteInfantil(); }
+  else { html.removeAttribute('data-tema'); }
+  try{ localStorage.setItem('aluno-visual', visual); }catch(e){}
+  try{ const u = new URL(location.href); u.searchParams.set('tema', visual); history.replaceState(history.state, '', u); }catch(e){}
+  aplicarTema(temaAtual());
+  atualizarBotaoVisual();
+  if(dados) render();
+}
+aplicarTema(temaAtual());
+atualizarBotaoVisual();
+
+// ---- Dados e telas ----
+let dados = null;
+
+function mostrarMsg(texto){ document.getElementById('app').innerHTML = `<div class="msg">${esc(texto)}</div>`; }
+
+async function iniciar(){
+  if(!codigo){ mostrarMsg(T.linkInvalido); return; }
+  try{
+    const r = await fetch('/api/sessoes-aluno?codigo=' + encodeURIComponent(codigo));
+    if(r.status === 404){ mostrarMsg(T.linkInvalido); return; }
+    if(!r.ok) throw new Error('http ' + r.status);
+    dados = await r.json();
+  }catch(e){ mostrarMsg(T.erro); return; }
+  render();
+}
+
+function cabecalho(titulo, subtitulo){
+  return `<header>
+    <div class="logo">
+      <div class="logo-pill">
+        <svg class="logo-mark" viewBox="0 0 64 64" role="img" aria-label="Logo">
+          <rect width="64" height="64" rx="16" style="fill:var(--logo-fundo)"/>
+          <rect x="20" y="14" width="9" height="36" rx="2" style="fill:var(--logo-simbolo)"/>
+          <rect x="20" y="14" width="28" height="9" rx="2" style="fill:var(--logo-simbolo)"/>
+          <rect x="20" y="30" width="22" height="9" rx="2" style="fill:var(--logo-simbolo)"/>
+        </svg>
+        <div class="logo-nome">${NOME_APP}</div>
+      </div>
+      <div class="logo-professor">${NOME_PROFESSOR}</div>
+    </div>
+    <h1>${esc(titulo)}</h1>
+    ${subtitulo ? `<div class="header-data">${esc(subtitulo)}</div>` : ''}
+  </header>`;
+}
+
+function cartaoExercicios(){
+  const sessoes = dados.sessoes || [];
+  const total = sessoes.length;
+  const feitas = sessoes.filter(s => s.finalizada_em).length;
+  const pendente = sessoes.find(s => !s.finalizada_em); // a lista vem da mais nova pra mais antiga
+  const hrefBase = '/aluno?codigo=' + encodeURIComponent(codigo);
+  if(total === 0){
+    return `<div class="cartao"><p class="rotulo">${esc(T.exKicker())}</p><h2>${esc(T.exNenhum)}</h2></div>`;
+  }
+  const pct = Math.round(feitas / total * 100);
+  const barra = `<div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${feitas}"><span style="width:${pct}%"></span></div>
+    <p class="legenda">${esc(T.progresso(feitas, total))}</p>`;
+  if(pendente){
+    return `<div class="cartao"><p class="rotulo">${esc(T.exKicker())}</p>
+      <h2>${esc(T.exContinue)}</h2>
+      <p class="suave">${esc(pendente.titulo)}</p>
+      ${barra}
+      <a class="botao" href="${hrefBase}&sessao=${encodeURIComponent(pendente.id)}">${esc(T.exBotao())}</a></div>`;
+  }
+  return `<div class="cartao"><p class="rotulo">${esc(T.exKicker())}</p>
+    <h2>${esc(T.exTudoFeito)}</h2>
+    <p class="suave">${esc(T.exTudoFeitoTexto)}</p>
+    ${barra}
+    <a class="botao" href="${hrefBase}&sessao=${encodeURIComponent(sessoes[0].id)}">${esc(T.exBotaoRever)}</a></div>`;
+}
+
+// Pacote e próximos passos só aparecem quando houver dados. Os dados reais chegam com o Notion (etapas
+// seguintes); por enquanto só existem com ?demo=1, pra dar pra ver o desenho.
+function dadosPacote(){ return demo ? { feitas:14, total:32 } : (dados.pacote || null); }
+function dadosProximos(){
+  return demo ? [
+    { icone:'🗓️', titulo:'Make-up lesson to schedule', detalhe:'Please schedule by Dec 10' },
+    { icone:'📝', titulo:'Homework', detalhe:'Write five sentences with was and were' }
+  ] : (dados.proximos || []);
+}
+
+function cartaoPacote(){
+  const p = dadosPacote();
+  if(!p) return '';
+  const pct = Math.round(p.feitas / p.total * 100);
+  return `<div class="cartao">
+    ${demo ? `<span class="amostra">${esc(T.amostra)}</span>` : ''}
+    <p class="rotulo">${esc(T.pacoteKicker)}</p>
+    <p class="numero-grande">${esc(T.pacoteNumeros(p.feitas, p.total))}</p>
+    <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.feitas}"><span style="width:${pct}%"></span></div>
+    <p class="legenda">${esc(T.pacoteRestam(p.total - p.feitas))}</p></div>`;
+}
+
+function cartaoProximos(){
+  const itens = dadosProximos();
+  if(!itens.length) return '';
+  return `<div class="cartao">
+    ${demo ? `<span class="amostra">${esc(T.amostra)}</span>` : ''}
+    <p class="rotulo">${esc(T.proximosKicker)}</p>
+    <ul class="passos">${itens.map(i => `<li><span class="ico" aria-hidden="true">${esc(i.icone)}</span><div><strong>${esc(i.titulo)}</strong><span class="det">${esc(i.detalhe)}</span></div></li>`).join('')}</ul></div>`;
+}
+
+function cartaoEmBreve(emoji, titulo, texto){
+  return `<div class="cartao vazio"><div class="emoji" aria-hidden="true">${emoji}</div><h2>${esc(titulo)}</h2><p class="suave">${esc(texto)}</p></div>`;
+}
+
+function render(){
+  const primeiroNome = String(dados.nome || '').trim().split(/\s+/)[0] || '';
+  let titulo, subtitulo = '', corpo;
+  if(secao === 'journey'){
+    titulo = T.journeyTitulo();
+    corpo = cartaoEmBreve('🧭', T.journeyCartao, T.journeyTexto);
+  } else if(secao === 'goals'){
+    titulo = T.goalsTitulo();
+    corpo = cartaoEmBreve('⭐', T.goalsCartao, T.goalsTexto);
+  } else {
+    titulo = T.oi(primeiroNome);
+    subtitulo = T.boasVindas;
+    corpo = cartaoExercicios() + cartaoPacote() + cartaoProximos();
+  }
+  document.getElementById('app').innerHTML = cabecalho(titulo, subtitulo) + `<main class="conteudo">${corpo}</main>`;
+}
+
+iniciar();
+</script>
+<script src="/menu.js" defer></script>
+</body>
+</html>

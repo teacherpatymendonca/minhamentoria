@@ -1,0 +1,77 @@
+/* Paleta, tipografia e cabeçalho das páginas novas (Home, Journey, Goals).
+   Os valores são os mesmos do aluno.html (que mantém a própria cópia, intocada). */
+:root{
+  --charcoal:#2b2422; --white:#ffffff; --muted:#9c8f8b;
+  --amber-bold:#cb4c46; --amber-1:#f0d6d1; --amber-2:#f5e3df; --amber-3:#eaeae9;
+  --ink-amber:#670010; --danger:#ae1f23; --line:#d7c9c4;
+  --font-display:'Fraunces',Georgia,'Times New Roman',serif;
+  --font-label:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --font-body:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --superficie:#fff; --logo-texto:#fff;
+  --sombra-card:0 1px 3px rgba(43,36,34,0.08), 0 20px 45px -22px rgba(103,0,16,0.28);
+  --progresso-trilha:rgba(240,214,209,0.18);
+  --logo-fundo:#670010; --logo-simbolo:#fff;
+  --raio-etiqueta:6px; --raio-campo:8px; --raio-painel:10px; --raio-caixa:12px; --raio-opcao:14px;
+  --raio-carta:16px; --raio-card:20px; --raio-pilula:20px; --raio-botao:24px; --raio-logo:40px;
+  --sobre-destaque:var(--charcoal);
+  --muted-pagina:var(--muted);
+  --destaque-pagina:var(--amber-bold);
+  --bg-pagina:var(--charcoal);
+  --cor-cabecalho:var(--white);
+  --azul-antigo-rgb:91,143,201;
+  color-scheme:dark;
+}
+[data-theme="light"]{
+  --bg-pagina:#f7f0ec;
+  --cor-cabecalho:var(--charcoal);
+  color-scheme:light;
+}
+[data-tema="infantil"]{
+  --charcoal:#4A235A; --white:#ffffff; --muted:#7A5A88;
+  --amber-bold:#D2422E; --amber-1:#FFE9B3; --amber-2:#FFF3DA; --amber-3:#FFFDF9;
+  --ink-amber:#4A235A; --danger:#B3172B; --line:#D9C3E0;
+  --font-display:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-label:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-body:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --bg-pagina:#2A1436; --cor-cabecalho:#FFF6EA;
+  --sobre-destaque:#ffffff; --muted-pagina:#D9C3E5; --destaque-pagina:#FF8F7E;
+  --azul-antigo-rgb:210,66,46;
+  --sombra-card:0 2px 4px rgba(74,35,90,0.08), 0 18px 36px -18px rgba(74,35,90,0.38);
+  --progresso-trilha:rgba(255,246,234,0.18);
+  --logo-fundo:#4A235A; --logo-simbolo:#FFC94D; --logo-texto:#ffffff;
+  --raio-etiqueta:10px; --raio-campo:12px; --raio-painel:16px; --raio-caixa:18px; --raio-opcao:20px;
+  --raio-carta:24px; --raio-card:28px; --raio-pilula:999px; --raio-botao:999px; --raio-logo:999px;
+}
+[data-tema="infantil"][data-theme="light"]{
+  --bg-pagina:#FFF6EA; --cor-cabecalho:#4A235A;
+  --muted-pagina:#7A5A88; --destaque-pagina:#B93624;
+  --progresso-trilha:rgba(74,35,90,0.14);
+}
+
+*{box-sizing:border-box;}
+body{
+  margin:0; background:var(--bg-pagina);
+  background-image:radial-gradient(circle at 15% 8%, rgba(var(--azul-antigo-rgb),0.08), transparent 40%),radial-gradient(circle at 85% 92%, rgba(var(--azul-antigo-rgb),0.06), transparent 45%);
+  color:var(--charcoal); font-family:var(--font-body); line-height:1.6; padding:0 0 80px 0;
+  min-height:100vh; background-repeat:no-repeat;
+  transition:background-color .2s ease;
+}
+[data-theme="light"] body{background-image:none;}
+header{padding:56px 24px 32px 24px; text-align:center; color:var(--cor-cabecalho);}
+.logo{display:inline-flex; flex-direction:column; align-items:center; gap:10px; margin-bottom:22px;}
+.logo-pill{display:inline-flex; align-items:center; gap:12px; background:var(--amber-bold); padding:12px 26px; border-radius:var(--raio-logo);}
+.logo-mark{width:32px; height:32px; flex:0 0 auto;}
+.logo-nome{font-family:var(--font-display); font-style:italic; font-weight:700; font-size:26px; color:var(--logo-texto); line-height:1;}
+.logo-professor{font-family:var(--font-label); font-weight:600; font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:var(--muted-pagina);}
+h1{font-family:var(--font-display); font-weight:900; font-size:clamp(30px,4.5vw,44px); line-height:1.15; margin:0;}
+.header-data{font-family:var(--font-body); font-weight:400; font-style:italic; font-size:15px; color:var(--muted-pagina); margin-top:12px;}
+.msg{max-width:600px; margin:40px auto; padding:0 24px; text-align:center; color:var(--cor-cabecalho); font-family:var(--font-display); font-weight:600; font-size:20px;}
+
+.tema-toggle{position:fixed; top:14px; left:14px; width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center; border-radius:50%; border:1px solid var(--line); background:var(--amber-3); color:var(--ink-amber); cursor:pointer; z-index:100;}
+.tema-toggle:hover{border-color:var(--amber-bold);}
+.tema-toggle svg{width:18px; height:18px;}
+.visual-toggle{position:fixed; top:14px; left:60px; min-height:36px; display:flex; align-items:center; padding:0 14px; border-radius:18px; border:1px solid var(--line); background:var(--amber-3); color:var(--ink-amber); font-family:var(--font-label); font-weight:700; font-size:13px; white-space:nowrap; cursor:pointer; z-index:100;}
+.visual-toggle::after{content:""; position:absolute; inset:-4px;}
+.visual-toggle:hover{border-color:var(--amber-bold);}
+.visual-toggle:focus-visible, .tema-toggle:focus-visible{outline:3px solid var(--amber-bold); outline-offset:2px;}
+@media(max-width:600px){ header{padding:64px 18px 28px 18px;} }

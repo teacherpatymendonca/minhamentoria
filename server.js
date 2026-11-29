@@ -127,10 +127,10 @@ const server = http.createServer(async (req, res) => {
     if (rota === '/api/sessoes-aluno' && req.method === 'GET') {
       const codigo = url.searchParams.get('codigo');
       if (!codigo) return responderJSON(res, 400, { erro: 'codigo' });
-      const aluno = await db.execute({ sql: 'SELECT id FROM alunos WHERE codigo = ?', args: [codigo] });
+      const aluno = await db.execute({ sql: 'SELECT id, nome FROM alunos WHERE codigo = ?', args: [codigo] });
       if (aluno.rows.length === 0) return responderJSON(res, 404, { erro: 'aluno' });
       const sessoes = await db.execute({ sql: 'SELECT id, titulo, criada_em, finalizada_em FROM sessoes WHERE aluno_id = ? ORDER BY criada_em DESC', args: [aluno.rows[0].id] });
-      return responderJSON(res, 200, { sessoes: sessoes.rows });
+      return responderJSON(res, 200, { nome: aluno.rows[0].nome, sessoes: sessoes.rows });
     }
       if (rota === '/api/renomear-aluno' && req.method === 'POST') {
       const { senha, aluno_id, nome, data_inicio } = await lerCorpo(req);
@@ -190,6 +190,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (rota === '/' || rota === '/painel') { return servirArquivo(res, 'painel.html'); }
     if (rota === '/aluno') { return servirArquivo(res, 'aluno.html'); }
+    // Home, Journey e Goals: a mesma página decide o que mostrar pelo endereço.
+    if (rota === '/home' || rota === '/journey' || rota === '/goals') { return servirArquivo(res, 'app.html'); }
+    // Arquivos compartilhados do menu e do tema (lista fechada: nada fora dela é servido).
+    if (rota === '/menu.js') { return servirArquivo(res, 'menu.js', 'application/javascript; charset=utf-8'); }
+    if (rota === '/tema.css') { return servirArquivo(res, 'tema.css', 'text/css; charset=utf-8'); }
     // Imagem de preview (Open Graph) usada quando o link é compartilhado (WhatsApp etc.)
     if (rota === '/og-image.png') {
       const caminho = path.join(__dirname, 'public', 'og-image.png');
@@ -207,11 +212,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-function servirArquivo(res, nome) {
+function servirArquivo(res, nome, tipo) {
   const caminho = path.join(__dirname, 'public', nome);
   fs.readFile(caminho, (err, dados) => {
     if (err) { res.writeHead(404); res.end('Arquivo nao encontrado: ' + nome); return; }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': tipo || 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(dados);
   });
 }
