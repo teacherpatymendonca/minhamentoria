@@ -15,6 +15,7 @@ const FONTES = {
   alunos: process.env.NOTION_DS_ALUNOS || 'bcbdc95f-8395-457a-90e0-b7e138edad1d',
   pacotes: process.env.NOTION_DS_PACOTES || '4217fea6-5d0f-818b-b974-000b3e033aee',
   aulas: process.env.NOTION_DS_AULAS || '4217fea6-5d0f-8103-bd9a-000b385f611a',
+  metas: process.env.NOTION_DS_METAS || '4217fea6-5d0f-81c0-9ebb-000bfc92b60c',
 };
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -213,11 +214,27 @@ const faltouNaAula = (a, notionAlunoId) => a.alunosN > 1 && (a.ausentesIds || []
 // regras de privacidade de montarJornada (ele só vê SE ELE mesmo faltou; a gravação só em aula de dupla/grupo).
 async function lerBruto(db, notionAlunoId, hoje) {
   const filtroAluno = { property: 'Aluno', relation: { contains: notionAlunoId } };
-  const [linhasPacotes, linhasAulas, cadastro] = await Promise.all([
+  const [linhasPacotes, linhasAulas, linhasMetas, cadastro] = await Promise.all([
     consultar(FONTES.pacotes, filtroAluno),
     consultar(FONTES.aulas, filtroAluno, [{ property: 'Data', direction: 'descending' }]),
+    consultar(FONTES.metas, filtroAluno),
     lerCadastro(notionAlunoId, true),
   ]);
+
+  // Metas: uma linha por marco. O recado de um marco ainda pendente fica só aqui no servidor (ver montarMetas).
+  const metas = linhasMetas.map((l) => {
+    const d = data(l, 'Data da conquista');
+    return {
+      id: l.id,
+      marco: titulo(l, 'Marco'),
+      meta: texto(l, 'Meta do semestre'),
+      semestre: selecao(l, 'Semestre'),
+      ordem: numero(l, 'Ordem'),
+      status: selecao(l, 'Status'),
+      data: d && d.inicio,
+      recado: texto(l, 'Recado para o aluno'),
+    };
+  });
 
   const pacotes = linhasPacotes.map((l) => {
     const per = data(l, 'Período');
@@ -262,7 +279,47 @@ async function lerBruto(db, notionAlunoId, hoje) {
   const idsMateriais = [...new Set(aulasComMaterial.flatMap((a) => a.materiaisIds))].slice(0, MAX_MATERIAIS);
   const materiais = await lerMateriais(db, idsMateriais);
 
-  return { publico: cadastro.publico, tipo: cadastro.tipo, alunoNotionId: notionAlunoId, pacote, aulas, arcos, materiais };
+  return { publico: cadastro.publico, tipo: cadastro.tipo, alunoNotionId: notionAlunoId, pacote, aulas, arcos, materiais, metas };
+}
+
+// ---- metas do semestre ----
+// O Semestre das metas se chama "1º semestre 2027" e o do pacote "1º semestre": compara só o número.
+const numeroSemestre = (s) => { const m = /(\d)\s*º/.exec(String(s || '')); return m ? Number(m[1]) : null; };
+
+// Escolhe as linhas do semestre atual (o do pacote ativo; sem pacote, pelo mês de hoje; linhas sem semestre valem).
+function metasDoSemestre(bruto, hoje) {
+  const alvo = numeroSemestre(bruto.pacote && bruto.pacote.semestre) || (Number(String(hoje).slice(5, 7)) <= 7 ? 1 : 2);
+  const linhas = (bruto.metas || []).filter((l) => numeroSemestre(l.semestre) === alvo || numeroSemestre(l.semestre) === null);
+  return { alvo, linhas: linhas.sort((a, b) => (a.ordem == null ? 99 : a.ordem) - (b.ordem == null ? 99 : b.ordem) || String(a.marco).localeCompare(String(b.marco))) };
+}
+const MAX_MARCOS = 8; // o combinado são 3 a 5; a trava só evita uma lista enorme por engano
+
+// Visão do ALUNO: o recado só aparece depois que o marco foi conquistado.
+function montarMetas(bruto, hoje) {
+  const { linhas } = metasDoSemestre(bruto, hoje);
+  if (!linhas.length) return null;
+  const marcos = linhas.slice(0, MAX_MARCOS).map((l) => {
+    const conquistado = l.status === 'Conquistado';
+    return { id: l.id, nome: l.marco, conquistado, dataConquista: conquistado ? (l.data || null) : null, recado: conquistado ? l.recado : '' };
+  });
+  return { meta: (linhas.find((l) => l.meta) || {}).meta || '', marcos, conquistados: marcos.filter((m) => m.conquistado).length, total: marcos.length };
+}
+
+// Avisos para a professora (o que provavelmente ficou esquecido no Notion).
+function avisosMetas(linhas) {
+  const av = [];
+  if (linhas.length < 3 || linhas.length > 5) av.push(`${linhas.length} marco(s) cadastrado(s): o combinado é de 3 a 5.`);
+  const textos = new Set(linhas.map((l) => l.meta).filter(Boolean));
+  if (textos.size > 1) av.push('O texto de "Meta do semestre" é diferente entre os marcos (deveria ser igual); o app usa o primeiro.');
+  if (!linhas.some((l) => l.meta)) av.push('Nenhum marco tem o texto de "Meta do semestre" preenchido.');
+  linhas.forEach((l) => {
+    if (l.status === 'Conquistado' && !l.data) av.push(`"${l.marco}" está Conquistado sem "Data da conquista": o aluno vê o ✓ sem data.`);
+    if (l.status !== 'Conquistado' && l.recado) av.push(`"${l.marco}" já tem recado, mas só aparece quando for marcado como Conquistado.`);
+    if (l.ordem == null) av.push(`"${l.marco}" está sem "Ordem".`);
+  });
+  const ordens = linhas.map((l) => l.ordem).filter((o) => o != null);
+  if (new Set(ordens).size !== ordens.length) av.push('Há marcos com a mesma "Ordem".');
+  return av;
 }
 
 // O que o aluno vê na linha do tempo: aulas dadas (Realizada e Reposição) até hoje, a mais recente primeiro.
@@ -291,6 +348,7 @@ function montarJornada(bruto, hoje) {
   return {
     publico: bruto.publico,
     pacote,
+    metas: montarMetas(bruto, hoje),
     reposicoes: cls.reposicoes,
     aulas: aulasVisiveis(bruto.aulas, hoje).map((a) => ({
       id: a.id,
@@ -312,8 +370,16 @@ function montarJornada(bruto, hoje) {
 function conferirJornada(bruto, hoje) {
   const cls = classificarBruto(bruto, hoje);
   const p = bruto.pacote;
+  const sem = metasDoSemestre(bruto, hoje);
   return {
     hoje,
+    metas: {
+      semestre: sem.alvo,
+      meta: (sem.linhas.find((l) => l.meta) || {}).meta || '',
+      marcos: sem.linhas.map((l) => ({ nome: l.marco, ordem: l.ordem, status: l.status || 'Pendente', data: l.data || null, temRecado: !!l.recado })),
+      avisos: avisosMetas(sem.linhas),
+      outrosSemestres: (bruto.metas || []).length - sem.linhas.length,
+    },
     tipo: bruto.tipo || 'Individual',
     pacote: p ? { nome: p.nome, contratadas: p.contratadas, porSemana: p.porSemana, inicio: p.inicio, fim: p.fim } : null,
     consumidas: cls.consumidas,
@@ -327,7 +393,7 @@ function conferirJornada(bruto, hoje) {
   };
 }
 
-const chaveBruto = (notionAlunoId) => 'bruto2:' + notionAlunoId; // bruto2: formato da Etapa 6 (inclui Ausentes e gravação)
+const chaveBruto = (notionAlunoId) => 'bruto3:' + notionAlunoId; // bruto3: formato da Etapa 7 (inclui as metas)
 const brutoComCache = (db, notionAlunoId, hoje, opcoes) => comCache(db, chaveBruto(notionAlunoId), () => lerBruto(db, notionAlunoId, hoje), opcoes);
 
 module.exports = {

@@ -85,6 +85,21 @@ try{
   .mini-cartao{background:var(--amber-3); border-radius:var(--raio-caixa); padding:12px 16px; box-shadow:var(--sombra-card); color:var(--charcoal);}
   .mini-data{display:block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-amber);}
   .mini-topicos{display:block; font-size:14px; color:var(--cinza-texto,#6b7178);}
+  .festa{font-family:var(--font-display); font-weight:800; font-size:17px; color:var(--ink-amber); margin:4px 0 0 0 !important;}
+  /* Marcos da meta: ✓ nos conquistados; no visual divertido, uma estrela (colorida = conquistada, cinza = ainda por vir) */
+  .marcos{list-style:none; margin:0 0 20px 0; padding:0;}
+  .marco{display:flex; gap:14px; align-items:flex-start; background:var(--amber-3); border-radius:var(--raio-card); padding:18px 20px; margin:0 0 12px 0; box-shadow:var(--sombra-card); color:var(--charcoal);}
+  .marco.proximo{box-shadow:inset 6px 0 0 var(--amber-bold), var(--sombra-card);}
+  .marco-icone{flex:0 0 34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:3px solid var(--line); background:var(--superficie); font-family:var(--font-label); font-weight:900; font-size:18px; color:var(--sobre-destaque);}
+  .marco.conquistado .marco-icone{background:var(--amber-bold); border-color:var(--amber-bold);}
+  .marco-corpo{flex:1 1 auto; min-width:0; overflow-wrap:anywhere;}
+  .marco-corpo strong{display:block; font-family:var(--font-display); font-weight:800; font-size:18px; line-height:1.3;}
+  .marco-estado{display:block; font-family:var(--font-label); font-weight:700; font-size:11.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-amber); margin-top:2px;}
+  .marco.pendente .marco-estado{color:var(--cinza-texto,#6b7178);}
+  [data-tema="infantil"] .marco-estado{font-size:14px; letter-spacing:0.01em; text-transform:none;}
+  [data-tema="infantil"] .marco-icone{border:0; background:none; border-radius:0; font-size:32px; line-height:1;}
+  [data-tema="infantil"] .marco.conquistado .marco-icone{background:none; filter:drop-shadow(0 2px 0 rgba(74,35,90,0.35));}
+  [data-tema="infantil"] .marco.pendente .marco-icone{filter:grayscale(1); opacity:.45;}
   .mini-faltou{display:block; font-size:14px; font-style:italic; color:var(--ink-amber); margin-top:2px;}
   .mini-links{display:flex; flex-wrap:wrap; gap:8px 14px; margin-top:6px;}
   .mini-link{font-family:var(--font-label); font-weight:700; font-size:13px; color:var(--ink-amber); text-decoration:underline; text-underline-offset:3px;}
@@ -168,6 +183,15 @@ const T = {
   reposCanceladaDetalhePrazo: (prazo) => `Let's find a new time together, by ${prazo}.`,
   pacoteReposicoes: (n) => `${n} make-up ${n === 1 ? 'lesson' : 'lessons'} to schedule`,
   ate: (d) => `by ${d}`,
+  goalsKicker: () => ehInfantil() ? 'My big goal' : 'Your goal this semester',
+  goalsSemTexto: 'Your goal for this semester',
+  goalsErroTitulo: "We couldn't load your goals",
+  marcosProgresso: (c, t) => ehInfantil() ? `${c} of ${t} ${t === 1 ? 'star' : 'stars'} won` : `${c} of ${t} ${t === 1 ? 'milestone' : 'milestones'} reached`,
+  conquistadoEm: (d) => `Reached on ${d}`,
+  conquistado: 'Reached',
+  proximo: 'Next up',
+  emBreve: 'Still to come',
+  goalsTodos: () => ehInfantil() ? '🎉 You won every star!' : '🎉 You reached every milestone of this goal. Congratulations!',
   gravacao: 'Watch the recording',
   faltouEtiqueta: 'Catch up',
   faltouTexto: "You couldn't join this lesson. Here are the material and the recording, so you can catch up whenever you like.",
@@ -278,7 +302,7 @@ async function iniciar(){
     dados = await r.json();
   }catch(e){ mostrarMsg(T.erro); return; }
   aplicarPublico(dados.publico);
-  if(secao === 'home' || secao === 'journey'){ await carregarJornada(); }
+  if(secao === 'home' || secao === 'journey' || secao === 'goals'){ await carregarJornada(); }
   render();
 }
 
@@ -298,6 +322,16 @@ async function carregarJornada(){
 const JORNADA_DEMO = {
   vinculado: true,
   pacote: { nome: '1st semester', contratadas: 32, consumidas: 14, restam: 18, inicio: '2027-02-01', fim: '2027-07-15' },
+  metas: {
+    meta: 'Plan and take a trip in English',
+    conquistados: 2, total: 4,
+    marcos: [
+      { id:'m1', nome:'Introduce myself and talk about my routine', conquistado:true, dataConquista:'2027-03-02', recado:'Wonderful! You spoke with confidence and your pronunciation was so clear.' },
+      { id:'m2', nome:'Book a hotel room and ask for help', conquistado:true, dataConquista:'2027-03-16', recado:'' },
+      { id:'m3', nome:'Understand a short travel story', conquistado:false, dataConquista:null, recado:'' },
+      { id:'m4', nome:'Tell a friend about my trip', conquistado:false, dataConquista:null, recado:'' }
+    ]
+  },
   reposicoes: [
     { tipo:'falta', dataAula:'2027-03-10', prazo:'2027-04-09', agendadaEm:null },
     { tipo:'cancelada', dataAula:'2027-03-12', prazo:null, agendadaEm:null },
@@ -470,6 +504,39 @@ function linhaDoTempo(aulas){
   return html + '</ol>';
 }
 
+// ---- Goals / My stars: meta do semestre e marcos (✓ com data; estrelas no visual divertido) ----
+function marcoItem(x, ehProximo){
+  const crianca = ehInfantil();
+  const icone = x.conquistado ? (crianca ? '⭐' : '✓') : (crianca ? '⭐' : '');
+  const estado = x.conquistado ? (x.dataConquista ? T.conquistadoEm(fmtData(x.dataConquista)) : T.conquistado) : (ehProximo ? T.proximo : T.emBreve);
+  return `<li class="marco ${x.conquistado ? 'conquistado' : 'pendente'}${ehProximo ? ' proximo' : ''}">
+    <span class="marco-icone" aria-hidden="true">${icone}</span>
+    <div class="marco-corpo">
+      <strong>${esc(x.nome)}</strong>
+      <span class="marco-estado">${esc(estado)}</span>
+      ${x.conquistado && x.recado ? `<blockquote class="recado"><span class="rotulo mini">${esc(T.recado)}</span>${textoLongo(x.recado)}</blockquote>` : ''}
+    </div></li>`;
+}
+
+function viewGoals(){
+  if(dados.jornadaErro) return cartaoEmBreve('🌤️', T.goalsErroTitulo, T.jornadaErroTexto);
+  const j = jornadaOk();
+  if(!j || !j.metas) return cartaoEmBreve('⭐', T.goalsCartao, T.goalsTexto);
+  const m = j.metas;
+  const pct = m.total ? Math.round(m.conquistados / m.total * 100) : 0;
+  const proximo = m.marcos.findIndex(x => !x.conquistado);
+  const todos = m.total > 0 && m.conquistados === m.total;
+  return `<div class="cartao">
+    ${demo ? `<span class="amostra">${esc(T.amostra)}</span>` : ''}
+    <p class="rotulo">${esc(T.goalsKicker())}</p>
+    <h2>${esc(m.meta || T.goalsSemTexto)}</h2>
+    <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="${m.total}" aria-valuenow="${m.conquistados}"><span style="width:${pct}%"></span></div>
+    <p class="legenda">${esc(T.marcosProgresso(m.conquistados, m.total))}</p>
+    ${todos ? `<p class="festa">${esc(T.goalsTodos())}</p>` : ''}
+  </div>
+  <ol class="marcos">${m.marcos.map((x, i) => marcoItem(x, i === proximo)).join('')}</ol>`;
+}
+
 function viewJourney(){
   if(dados.jornadaErro) return cartaoEmBreve('🌤️', T.jornadaErroTitulo, T.jornadaErroTexto);
   const j = jornadaOk();
@@ -498,7 +565,7 @@ function render(){
     corpo = viewJourney();
   } else if(secao === 'goals'){
     titulo = T.goalsTitulo();
-    corpo = cartaoEmBreve('⭐', T.goalsCartao, T.goalsTexto);
+    corpo = viewGoals();
   } else {
     titulo = T.oi(primeiroNome);
     subtitulo = T.boasVindas;

@@ -529,7 +529,18 @@ async function conferirNotion(alunoId){
   const linhas = c.detalhes.length
     ? c.detalhes.map(d => `${dmy(d.data)}  ${d.situacao || '(sem situação)'}  →  ${efeitoTexto(d)}${notaMaterial(d)}`).join('\n')
     : 'Nenhuma aula registrada no período do pacote.';
-  await modalAlerta(cab + '\n\n' + linhas);
+  // Metas do semestre (Etapa 7): o que o aluno vê na aba Goals e avisos do que pode ter ficado esquecido no Notion.
+  let metasTxt = '';
+  if(c.metas){
+    const mm = c.metas;
+    const outros = mm.outrosSemestres ? ` (${mm.outrosSemestres} marco(s) de outro semestre não entram)` : '';
+    metasTxt = mm.marcos.length
+      ? [`Meta do ${mm.semestre}º semestre: ${mm.meta || '(sem texto)'}${outros}`,
+         ...mm.marcos.map(x => `   ${x.ordem == null ? '?' : x.ordem}. ${x.nome}: ` + (x.status === 'Conquistado' ? 'conquistado' + (x.data ? ' em ' + dmy(x.data) : ' (sem data)') + (x.temRecado ? ', com recado' : '') : 'pendente')),
+         ...mm.avisos.map(a => '   ⚠ ' + a)].join('\n')
+      : `Meta do ${mm.semestre}º semestre: nenhum marco cadastrado (a aba Goals fica "em breve").${outros}`;
+  }
+  await modalAlerta(cab + '\n\n' + (metasTxt ? metasTxt + '\n\n' : '') + linhas);
 }
 
 async function sincronizarNotion(alunoId){
