@@ -64,8 +64,8 @@
   button.ghost:hover{background:var(--ink-amber); color:#fff;}
   button.ghost.danger{border-color:var(--danger); color:var(--danger);}
   button.ghost.danger:hover{background:var(--danger); color:#fff;}
-  button.danger{background:var(--danger); color:#fff;}
-  button.danger:hover{background:#8f1a1d;}
+  button.danger:not(.ghost){background:var(--danger); color:#fff;}
+  button.danger:not(.ghost):hover{background:#8f1a1d;}
   .hidden{display:none;}
   .aluno-item{border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:10px 0; background:var(--amber-2);}
   .sessao-item{border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:10px 0; background:var(--white);}
