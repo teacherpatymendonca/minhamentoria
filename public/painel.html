@@ -64,8 +64,8 @@
   button.ghost:hover{background:var(--ink-amber); color:#fff;}
   button.ghost.danger{border-color:var(--danger); color:var(--danger);}
   button.ghost.danger:hover{background:var(--danger); color:#fff;}
-  button.danger{background:var(--danger); color:#fff;}
-  button.danger:hover{background:#8f1a1d;}
+  button.danger:not(.ghost){background:var(--danger); color:#fff;}
+  button.danger:not(.ghost):hover{background:#8f1a1d;}
   .hidden{display:none;}
   .aluno-item{border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:10px 0; background:var(--amber-2);}
   .sessao-item{border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:10px 0; background:var(--white);}
@@ -86,6 +86,10 @@
   .resposta-campo{font-family:var(--font-label); font-weight:600; font-size:11px; color:var(--ink-amber); text-transform:uppercase; letter-spacing:0.05em;}
   .divisor{border:none; border-top:1px dashed var(--line); margin:22px 0;}
   .small{font-size:12.5px; color:#80868d;}
+  .acesso-box{margin-top:14px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:var(--amber-2);}
+  .acesso-box p{margin:0 0 4px 0;}
+  .acesso-box .aluno-acoes{margin-top:8px;}
+  button:disabled{opacity:.5; cursor:default;}
   @keyframes modal-entra{ from{opacity:0; transform:scale(.97) translateY(6px);} to{opacity:1; transform:scale(1) translateY(0);} }
   .modal-overlay{position:fixed; inset:0; background:rgba(43,36,34,0.6); display:flex; align-items:center; justify-content:center; padding:20px; z-index:300;}
   .modal-overlay.hidden{display:none;}
@@ -248,8 +252,16 @@ function mostrarModal({ mensagem, campos, confirmarTexto, cancelarTexto, perigo 
     (campos || []).forEach((c) => {
       const label = document.createElement('label');
       label.textContent = c.label;
-      const input = document.createElement('input');
-      input.type = c.tipo || 'text';
+      const input = document.createElement(c.tipo === 'select' ? 'select' : 'input');
+      if(c.tipo === 'select'){
+        (c.opcoes || []).forEach(([valor, texto]) => {
+          const op = document.createElement('option');
+          op.value = valor; op.textContent = texto;
+          input.appendChild(op);
+        });
+      } else {
+        input.type = c.tipo || 'text';
+      }
       input.value = c.valor || '';
       camposEl.appendChild(label);
       camposEl.appendChild(input);
@@ -377,6 +389,7 @@ function renderizar(){
       <div id="aluno-${a.id}" class="aluno-detalhe">
         <div class="link-box" onclick="event.stopPropagation(); copiar('${link}')" title="Toque para copiar">${link}</div>
         <p class="small">${formatarData(a.data_inicio) ? 'Aluno(a) desde ' + formatarData(a.data_inicio) : 'Data de início não informada'}</p>
+        ${blocoAcesso(a)}
         <div class="aluno-acoes">
           <button class="ghost" onclick="renomearAluno(${a.id}, '${a.nome.replace(/'/g,"")}', '${a.data_inicio || ''}')">Renomear</button>
           <button class="ghost danger" onclick="deletarAluno(${a.id}, '${a.nome.replace(/'/g,"")}')">Deletar aluno</button>
@@ -393,6 +406,97 @@ function renderizar(){
     aviso.innerHTML = totalNovas > 0 ? `${totalNovas} sessão${totalNovas > 1 ? 'ões' : ''} finalizada${totalNovas > 1 ? 's' : ''} esperando você` : '';
     aviso.style.display = totalNovas > 0 ? 'block' : 'none';
   }
+}
+
+// ---- Acesso por e-mail (link mágico): e-mail do aluno ou do responsável, envio do link, encerrar/reativar ----
+function escH(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+
+function blocoAcesso(a){
+  const aparelhos = (dadosPainel.acessos || {})[a.id] || 0;
+  const emailTxt = a.email
+    ? `${escH(a.email)} <span class="small">(${a.email_de === 'responsavel' ? 'do responsável' : 'do(a) próprio(a) aluno(a)'})</span>`
+    : '<span class="small">nenhum e-mail cadastrado</span>';
+  let status;
+  if(a.acesso_encerrado_em) status = '⛔ Acesso encerrado: nem o link antigo nem o login por e-mail funcionam.';
+  else if(a.exige_login) status = `🔒 Só entra pelo e-mail (link antigo desligado). Aparelhos conectados: ${aparelhos}.`;
+  else status = `🔓 O link antigo ainda funciona. Aparelhos conectados por e-mail: ${aparelhos}.`;
+  const botaoEncerrar = a.acesso_encerrado_em
+    ? `<button class="ghost" onclick="reativarAcesso(${a.id})">Reativar acesso</button>`
+    : `<button class="ghost danger" onclick="encerrarAcesso(${a.id}, '${a.nome.replace(/'/g,"")}')">Encerrar acesso</button>`;
+  const botaoExigir = a.acesso_encerrado_em ? '' : (a.exige_login
+    ? `<button class="ghost" onclick="exigirLogin(${a.id}, false)">Voltar a aceitar o link antigo</button>`
+    : `<button class="ghost" onclick="exigirLogin(${a.id}, true)">Exigir login por e-mail</button>`);
+  return `<div class="acesso-box" onclick="event.stopPropagation()">
+    <p><strong>Acesso por e-mail:</strong> ${emailTxt}</p>
+    <p class="small">${status}</p>
+    <div class="aluno-acoes">
+      <button class="ghost" onclick="definirEmail(${a.id})">${a.email ? 'Trocar e-mail' : 'Cadastrar e-mail'}</button>
+      <button class="ghost" onclick="enviarLinkAcesso(${a.id})" ${a.email && !a.acesso_encerrado_em ? '' : 'disabled'}>Enviar link de acesso</button>
+      ${botaoExigir}
+      ${botaoEncerrar}
+    </div>
+  </div>`;
+}
+
+function chamarAcesso(acao, corpo){
+  return fetch('/api/acesso/' + acao, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ senha: senhaAtual, ...corpo }) });
+}
+
+async function definirEmail(alunoId){
+  const a = dadosPainel.alunos.find(x => x.id === alunoId);
+  const valores = await modalFormulario([
+    { chave: 'email', label: 'E-mail', valor: a.email || '', tipo: 'email' },
+    { chave: 'de', label: 'De quem é esse e-mail?', tipo: 'select', valor: a.email_de || 'aluno',
+      opcoes: [['aluno', 'Do(a) próprio(a) aluno(a)'], ['responsavel', 'Do responsável (aluno menor de idade)']] },
+  ], { mensagem: 'Deixe em branco para remover o e-mail. Trocar o e-mail desconecta quem estava logado pelo antigo.', confirmarTexto: 'Salvar' });
+  if(!valores) return;
+  const r = await chamarAcesso('definir-email', { aluno_id: alunoId, email: valores.email, email_de: valores.de });
+  if(r.status === 400){ await modalAlerta('Esse e-mail não parece válido. Confira e tente de novo.'); return; }
+  if(!r.ok){ await modalAlerta('Erro ao salvar o e-mail. Tente de novo.'); return; }
+  await recarregar();
+}
+
+async function enviarLinkAcesso(alunoId){
+  const a = dadosPainel.alunos.find(x => x.id === alunoId);
+  const r = await chamarAcesso('enviar-link', { aluno_id: alunoId });
+  if(!r.ok){ await modalAlerta('Erro ao gerar o link. Tente de novo.'); return; }
+  const d = await r.json();
+  if(d.enviado){ await modalAlerta(`Link enviado para ${a.email}. Ele vale por 30 minutos e só funciona uma vez.`); return; }
+  if(d.link){
+    await modalFormulario([{ chave: 'link', label: 'Link de acesso (copie e envie por outro meio)', valor: d.link }],
+      { mensagem: d.motivo === 'sem_provedor'
+          ? 'O envio de e-mail ainda não está configurado neste ambiente, então não mandei o e-mail. Este link vale por 30 minutos e só funciona uma vez:'
+          : 'Não consegui enviar o e-mail agora. Este link vale por 30 minutos e só funciona uma vez; você pode enviá-lo por outro meio:',
+        confirmarTexto: 'Fechar' });
+    return;
+  }
+  await modalAlerta('Não foi possível enviar o link. Confira se o aluno tem e-mail cadastrado e acesso ativo.');
+}
+
+async function encerrarAcesso(alunoId, nome){
+  const ok = await modalConfirmar(`Encerrar o acesso de "${nome}"?\n\nTodos os aparelhos conectados saem agora, os links pendentes deixam de valer e nem o link antigo funciona mais. As sessões e respostas ficam guardadas. Você pode reativar quando quiser.`, { perigo: true, confirmarTexto: 'Encerrar acesso' });
+  if(!ok) return;
+  const r = await chamarAcesso('encerrar', { aluno_id: alunoId });
+  if(!r.ok){ await modalAlerta('Erro ao encerrar o acesso. Tente de novo.'); return; }
+  await recarregar();
+}
+
+async function reativarAcesso(alunoId){
+  const r = await chamarAcesso('reativar', { aluno_id: alunoId });
+  if(!r.ok){ await modalAlerta('Erro ao reativar o acesso. Tente de novo.'); return; }
+  await recarregar();
+}
+
+async function exigirLogin(alunoId, exige){
+  const a = dadosPainel.alunos.find(x => x.id === alunoId);
+  if(exige){
+    if(!a.email){ await modalAlerta('Cadastre o e-mail do aluno (ou do responsável) antes de exigir o login. Sem e-mail, ele ficaria sem como entrar.'); return; }
+    const ok = await modalConfirmar(`Exigir login por e-mail para "${a.nome}"?\n\nO link antigo dele deixa de funcionar. Envie o link de acesso para ${a.email} antes, ou avise que ele precisa pedir um em "Sign in".`, { confirmarTexto: 'Exigir login' });
+    if(!ok) return;
+  }
+  const r = await chamarAcesso('exigir-login', { aluno_id: alunoId, exige });
+  if(!r.ok){ await modalAlerta('Erro ao salvar. Tente de novo.'); return; }
+  await recarregar();
 }
 
 function toggleAluno(id){

@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { createClient } = require('@libsql/client');
+const acesso = require('./acesso');
 
 const db = process.env.TURSO_URL
   ? createClient({ url: process.env.TURSO_URL, authToken: process.env.TURSO_TOKEN })
@@ -34,6 +35,18 @@ async function prepararBanco() {
   try { await db.execute('ALTER TABLE sessoes ADD COLUMN finalizada_em TEXT'); } catch (e) {}
   try { await db.execute('ALTER TABLE sessoes ADD COLUMN vista_em TEXT'); } catch (e) {}
   await db.execute(`CREATE TABLE IF NOT EXISTS respostas (id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL, campo_id TEXT NOT NULL, valor TEXT NOT NULL, atualizada_em TEXT NOT NULL, UNIQUE(sessao_id, campo_id), FOREIGN KEY (sessao_id) REFERENCES sessoes(id))`);
+  await acesso.prepararTabelasAcesso(db);
+}
+
+// Resposta JSON com cabeçalhos extras (usada para entregar o cookie de sessão).
+function responderJSONComCookie(res, status, obj, cookie) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+// Traduz o resultado de resolverAluno() para a resposta HTTP de erro (404 = link desconhecido, 401 = precisa entrar).
+function negarAcesso(res, r) {
+  return responderJSON(res, r.erro === 'aluno' ? 404 : 401, { erro: r.erro });
 }
 
 function lerCorpo(req) {
@@ -73,7 +86,7 @@ const server = http.createServer(async (req, res) => {
       if (senha !== SENHA_PAINEL) return responderJSON(res, 403, { erro: 'senha' });
       const alunos = await db.execute('SELECT * FROM alunos ORDER BY criado_em DESC');
       const sessoes = await db.execute('SELECT id, aluno_id, titulo, criada_em, finalizada_em, vista_em, data_sessao FROM sessoes ORDER BY criada_em DESC');
-      return responderJSON(res, 200, { alunos: alunos.rows, sessoes: sessoes.rows });
+      return responderJSON(res, 200, { alunos: alunos.rows, sessoes: sessoes.rows, acessos: await acesso.contarAcessosAtivos(db) });
     }
     if (rota === '/api/criar-sessao' && req.method === 'POST') {
       const { senha, aluno_id, titulo, conteudo_html, data_sessao } = await lerCorpo(req);
@@ -91,10 +104,10 @@ const server = http.createServer(async (req, res) => {
     if (rota === '/api/sessao' && req.method === 'GET') {
       const codigo = url.searchParams.get('codigo');
       const sessao_id = url.searchParams.get('sessao');
-      if (!codigo) return responderJSON(res, 400, { erro: 'codigo' });
-      const aluno = await db.execute({ sql: 'SELECT * FROM alunos WHERE codigo = ?', args: [codigo] });
-      if (aluno.rows.length === 0) return responderJSON(res, 404, { erro: 'aluno' });
-      const alunoId = aluno.rows[0].id;
+      const quem = await acesso.resolverAluno(db, req, codigo);
+      if (quem.erro) return negarAcesso(res, quem);
+      const aluno = { rows: [quem.aluno] };
+      const alunoId = quem.aluno.id;
       let sessao;
       if (sessao_id) {
         sessao = await db.execute({ sql: 'SELECT * FROM sessoes WHERE id = ? AND aluno_id = ?', args: [sessao_id, alunoId] });
@@ -110,8 +123,10 @@ const server = http.createServer(async (req, res) => {
     }
       if (rota === '/api/salvar' && req.method === 'POST') {
       const { codigo, sessao_id, campo_id, valor } = await lerCorpo(req);
-      if (!codigo || !sessao_id || !campo_id) return responderJSON(res, 400, { erro: 'faltando' });
-      const check = await db.execute({ sql: `SELECT s.id FROM sessoes s JOIN alunos a ON a.id = s.aluno_id WHERE s.id = ? AND a.codigo = ?`, args: [sessao_id, codigo] });
+      if (!sessao_id || !campo_id) return responderJSON(res, 400, { erro: 'faltando' });
+      const quem = await acesso.resolverAluno(db, req, codigo);
+      if (quem.erro) return negarAcesso(res, quem);
+      const check = await db.execute({ sql: 'SELECT id FROM sessoes WHERE id = ? AND aluno_id = ?', args: [sessao_id, quem.aluno.id] });
       if (check.rows.length === 0) return responderJSON(res, 403, { erro: 'nao autorizado' });
       await db.execute({ sql: `INSERT INTO respostas (sessao_id, campo_id, valor, atualizada_em) VALUES (?, ?, ?, ?) ON CONFLICT(sessao_id, campo_id) DO UPDATE SET valor = excluded.valor, atualizada_em = excluded.atualizada_em`, args: [sessao_id, campo_id, valor || '', new Date().toISOString()] });
       return responderJSON(res, 200, { ok: true });
@@ -126,11 +141,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (rota === '/api/sessoes-aluno' && req.method === 'GET') {
       const codigo = url.searchParams.get('codigo');
-      if (!codigo) return responderJSON(res, 400, { erro: 'codigo' });
-      const aluno = await db.execute({ sql: 'SELECT id, nome FROM alunos WHERE codigo = ?', args: [codigo] });
-      if (aluno.rows.length === 0) return responderJSON(res, 404, { erro: 'aluno' });
-      const sessoes = await db.execute({ sql: 'SELECT id, titulo, criada_em, finalizada_em FROM sessoes WHERE aluno_id = ? ORDER BY criada_em DESC', args: [aluno.rows[0].id] });
-      return responderJSON(res, 200, { nome: aluno.rows[0].nome, sessoes: sessoes.rows });
+      const quem = await acesso.resolverAluno(db, req, codigo);
+      if (quem.erro) return negarAcesso(res, quem);
+      const sessoes = await db.execute({ sql: 'SELECT id, titulo, criada_em, finalizada_em FROM sessoes WHERE aluno_id = ? ORDER BY criada_em DESC', args: [quem.aluno.id] });
+      return responderJSON(res, 200, { nome: quem.aluno.nome, via: quem.via, sessoes: sessoes.rows });
     }
       if (rota === '/api/renomear-aluno' && req.method === 'POST') {
       const { senha, aluno_id, nome, data_inicio } = await lerCorpo(req);
@@ -170,6 +184,7 @@ const server = http.createServer(async (req, res) => {
       const sessoes = await db.execute({ sql: 'SELECT id FROM sessoes WHERE aluno_id = ?', args: [aluno_id] });
       for (const s of sessoes.rows) { await db.execute({ sql: 'DELETE FROM respostas WHERE sessao_id = ?', args: [s.id] }); }
       await db.execute({ sql: 'DELETE FROM sessoes WHERE aluno_id = ?', args: [aluno_id] });
+      await acesso.apagarDadosDeAcesso(db, aluno_id);
       await db.execute({ sql: 'DELETE FROM alunos WHERE id = ?', args: [aluno_id] });
       return responderJSON(res, 200, { ok: true });
     }
@@ -182,14 +197,73 @@ const server = http.createServer(async (req, res) => {
     }
     if (rota === '/api/finalizar' && req.method === 'POST') {
       const { codigo, sessao_id } = await lerCorpo(req);
-      if (!codigo || !sessao_id) return responderJSON(res, 400, { erro: 'faltando' });
-      const check = await db.execute({ sql: `SELECT s.id FROM sessoes s JOIN alunos a ON a.id = s.aluno_id WHERE s.id = ? AND a.codigo = ?`, args: [sessao_id, codigo] });
+      if (!sessao_id) return responderJSON(res, 400, { erro: 'faltando' });
+      const quem = await acesso.resolverAluno(db, req, codigo);
+      if (quem.erro) return negarAcesso(res, quem);
+      const check = await db.execute({ sql: 'SELECT id FROM sessoes WHERE id = ? AND aluno_id = ?', args: [sessao_id, quem.aluno.id] });
       if (check.rows.length === 0) return responderJSON(res, 403, { erro: 'nao autorizado' });
       await db.execute({ sql: 'UPDATE sessoes SET finalizada_em = ? WHERE id = ?', args: [new Date().toISOString(), sessao_id] });
       return responderJSON(res, 200, { ok: true });
     }
+
+    // ---- Acesso por link mágico (Etapa 3) ----
+    // Pedido público: a resposta é sempre a mesma, exista o e-mail ou não (não revela quem é aluno).
+    if (rota === '/api/entrar/pedir' && req.method === 'POST') {
+      const { email } = await lerCorpo(req);
+      await acesso.pedirLinkPorEmail(db, req, email);
+      return responderJSON(res, 200, { ok: true });
+    }
+    // O link do e-mail só abre uma página com um botão; quem consome o link é este POST. Assim, antivírus e
+    // pré-visualizadores de e-mail que "abrem" o link sozinhos não gastam o link de uso único.
+    if (rota === '/api/entrar/confirmar' && req.method === 'POST') {
+      const { token } = await lerCorpo(req);
+      const r = await acesso.consumirLink(db, token);
+      if (!r) return responderJSON(res, 400, { erro: 'link' });
+      return responderJSONComCookie(res, 200, { ok: true }, acesso.cookieDeSessao(r.token, req));
+    }
+    if (rota === '/api/sair' && req.method === 'POST') {
+      await acesso.sairDaSessao(db, req);
+      return responderJSONComCookie(res, 200, { ok: true }, acesso.cookieApagar(req));
+    }
+    // Painel da professora (senha): e-mail do aluno/responsável, envio do link, encerrar e reativar acesso.
+    if (rota.startsWith('/api/acesso/') && req.method === 'POST') {
+      const { senha, aluno_id, email, email_de, exige } = await lerCorpo(req);
+      if (senha !== SENHA_PAINEL) return responderJSON(res, 403, { erro: 'senha' });
+      if (!aluno_id) return responderJSON(res, 400, { erro: 'faltando' });
+      const found = await db.execute({ sql: 'SELECT * FROM alunos WHERE id = ?', args: [aluno_id] });
+      const aluno = found.rows[0];
+      if (!aluno) return responderJSON(res, 404, { erro: 'aluno' });
+      const acao = rota.slice('/api/acesso/'.length);
+      if (acao === 'definir-email') {
+        const novo = String(email || '').trim().toLowerCase();
+        if (novo && (novo.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(novo))) return responderJSON(res, 400, { erro: 'email' });
+        const de = email_de === 'responsavel' ? 'responsavel' : 'aluno';
+        await db.execute({ sql: 'UPDATE alunos SET email = ?, email_de = ? WHERE id = ?', args: [novo || null, novo ? de : null, aluno_id] });
+        if ((aluno.email || '') !== novo) await acesso.revogarTudo(db, aluno_id); // trocou o e-mail: quem tinha acesso pelo antigo sai
+        return responderJSON(res, 200, { ok: true });
+      }
+      if (acao === 'enviar-link') {
+        return responderJSON(res, 200, await acesso.enviarLinkDoPainel(db, req, aluno));
+      }
+      if (acao === 'encerrar') {
+        await db.execute({ sql: 'UPDATE alunos SET acesso_encerrado_em = ? WHERE id = ?', args: [new Date().toISOString(), aluno_id] });
+        await acesso.revogarTudo(db, aluno_id);
+        return responderJSON(res, 200, { ok: true });
+      }
+      if (acao === 'reativar') {
+        await db.execute({ sql: 'UPDATE alunos SET acesso_encerrado_em = NULL WHERE id = ?', args: [aluno_id] });
+        return responderJSON(res, 200, { ok: true });
+      }
+      if (acao === 'exigir-login') {
+        await db.execute({ sql: 'UPDATE alunos SET exige_login = ? WHERE id = ?', args: [exige ? 1 : 0, aluno_id] });
+        return responderJSON(res, 200, { ok: true });
+      }
+      return responderJSON(res, 404, { erro: 'acao' });
+    }
     if (rota === '/' || rota === '/painel') { return servirArquivo(res, 'painel.html'); }
     if (rota === '/aluno') { return servirArquivo(res, 'aluno.html'); }
+    // A URL do link do e-mail leva o token: nada pode vazar por "Referer" (Referrer-Policy) nem ser indexado.
+    if (rota === '/entrar') { return servirArquivo(res, 'entrar.html', null, { 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' }); }
     // Home, Journey e Goals: a mesma página decide o que mostrar pelo endereço.
     if (rota === '/home' || rota === '/journey' || rota === '/goals') { return servirArquivo(res, 'app.html'); }
     // Arquivos compartilhados do menu e do tema (lista fechada: nada fora dela é servido).
@@ -212,11 +286,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-function servirArquivo(res, nome, tipo) {
+function servirArquivo(res, nome, tipo, extra) {
   const caminho = path.join(__dirname, 'public', nome);
   fs.readFile(caminho, (err, dados) => {
     if (err) { res.writeHead(404); res.end('Arquivo nao encontrado: ' + nome); return; }
-    res.writeHead(200, { 'Content-Type': tipo || 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': tipo || 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...(extra || {}) });
     res.end(dados);
   });
 }

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Sign in · The Fluent Self</title>
+<script>
+// Aplica o visual salvo (clássico x divertido, claro x escuro) antes de desenhar, como nas outras páginas.
+var _visual = null;
+try{ _visual = localStorage.getItem('aluno-visual'); }catch(e){}
+if(_visual === 'infantil'){
+  document.documentElement.setAttribute('data-tema', 'infantil');
+  try{ var f = document.createElement('link'); f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=Nunito:wght@400..900&display=swap'; document.head.appendChild(f); }catch(e){}
+}
+try{
+  var temaSalvo = sessionStorage.getItem('aluno-tema');
+  if(temaSalvo) document.documentElement.setAttribute('data-theme', temaSalvo);
+  else if(_visual === 'infantil') document.documentElement.setAttribute('data-theme', 'light');
+}catch(e){}
+</script>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23cb4c46'/%3E%3Crect x='20' y='14' width='9' height='36' rx='2' fill='%23fff'/%3E%3Crect x='20' y='14' width='28' height='9' rx='2' fill='%23fff'/%3E%3Crect x='20' y='30' width='22' height='9' rx='2' fill='%23fff'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600..900;1,9..144,600..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/tema.css">
+<style>
+  header{padding-top:48px;}
+  .conteudo{max-width:480px; margin:0 auto; padding:0 20px;}
+  .cartao{background:var(--amber-3); border-radius:var(--raio-card); padding:28px 30px; box-shadow:var(--sombra-card); border-top:4px solid var(--amber-bold);}
+  .cartao h2{font-family:var(--font-display); font-weight:800; font-size:24px; line-height:1.2; margin:0 0 8px 0; color:var(--charcoal);}
+  .cartao p{margin:0 0 16px 0; color:var(--charcoal);}
+  .suave{color:var(--cinza-texto,#6b7178); font-size:14px;}
+  label{display:block; font-family:var(--font-label); font-weight:700; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-amber); margin:0 0 6px 0;}
+  input[type=email]{width:100%; font-family:var(--font-body); font-size:16px; padding:13px 14px; border:1.5px solid var(--line); border-radius:var(--raio-campo); background:var(--superficie); color:var(--charcoal); margin-bottom:16px;}
+  input[type=email]:focus{outline:3px solid var(--amber-bold); outline-offset:1px; border-color:var(--amber-bold);}
+  .botao{display:inline-block; font-family:var(--font-label); font-weight:700; font-size:13px; letter-spacing:0.06em; text-transform:uppercase; background:var(--amber-bold); border:none; color:var(--sobre-destaque); padding:14px 28px; border-radius:var(--raio-botao); cursor:pointer; text-decoration:none;}
+  .botao:hover:not(:disabled){background:var(--amber-2); color:var(--charcoal);}
+  .botao:disabled{opacity:.55; cursor:default;}
+  .botao:focus-visible, .link-botao:focus-visible{outline:3px solid var(--ink-amber); outline-offset:2px;}
+  [data-tema="infantil"] .botao{font-size:16px; letter-spacing:0.01em; text-transform:none; font-weight:900;}
+  .link-botao{background:none; border:none; padding:0; font:inherit; font-size:14px; color:var(--ink-amber); text-decoration:underline; cursor:pointer;}
+  .link-botao:disabled{opacity:.55; cursor:default; text-decoration:none;}
+  .aviso{background:var(--amber-1); border-radius:var(--raio-caixa); padding:12px 14px; margin:0 0 16px 0; font-size:15px;}
+  .erro{background:#fbebea; border:1px solid var(--danger); color:var(--danger); border-radius:var(--raio-caixa); padding:12px 14px; margin:0 0 16px 0; font-size:15px;}
+  .hidden{display:none;}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <div class="logo-pill">
+      <svg class="logo-mark" viewBox="0 0 64 64" role="img" aria-label="Logo">
+        <rect width="64" height="64" rx="16" style="fill:var(--logo-fundo)"/>
+        <rect x="20" y="14" width="9" height="36" rx="2" style="fill:var(--logo-simbolo)"/>
+        <rect x="20" y="14" width="28" height="9" rx="2" style="fill:var(--logo-simbolo)"/>
+        <rect x="20" y="30" width="22" height="9" rx="2" style="fill:var(--logo-simbolo)"/>
+      </svg>
+      <div class="logo-nome">The Fluent Self</div>
+    </div>
+    <div class="logo-professor">Teacher Paty Mendonça</div>
+  </div>
+</header>
+
+<main class="conteudo">
+  <!-- Quem chegou pelo link do e-mail: um botão confirma (o link só é gasto quando a pessoa toca nele). -->
+  <section class="cartao hidden" id="tela-confirmar" aria-live="polite">
+    <h2>Welcome back!</h2>
+    <p>Tap the button to open your learning space.</p>
+    <div class="erro hidden" id="confirmar-erro" role="alert"></div>
+    <button type="button" class="botao" id="btn-confirmar">Open my learning space</button>
+  </section>
+
+  <!-- Pedir um link novo por e-mail. -->
+  <section class="cartao hidden" id="tela-pedir">
+    <h2>Sign in</h2>
+    <p>Enter the e-mail address Teacher Paty has on file and I'll send you a link. No password needed.</p>
+    <div class="erro hidden" id="pedir-erro" role="alert"></div>
+    <form id="form-pedir" novalidate>
+      <label for="email">E-mail</label>
+      <input type="email" id="email" name="email" autocomplete="email" inputmode="email" required>
+      <button type="submit" class="botao" id="btn-pedir">Email me a link</button>
+    </form>
+    <div class="hidden" id="pedir-enviado" aria-live="polite">
+      <div class="aviso">If that e-mail is on my list, a link is on its way. It can take a minute, so check your spam folder too.</div>
+      <p class="suave">Didn't get it? <button type="button" class="link-botao" id="btn-reenviar" disabled>Send again</button></p>
+    </div>
+  </section>
+</main>
+
+<script>
+const params = new URLSearchParams(location.search);
+const tokenLink = params.get('t');
+// Tira o token da barra de endereço logo de cara (não fica no histórico nem em capturas de tela).
+if(tokenLink){ try{ history.replaceState(null, '', '/entrar'); }catch(e){} }
+
+const $ = (id) => document.getElementById(id);
+const mostrar = (id) => $(id).classList.remove('hidden');
+const esconder = (id) => $(id).classList.add('hidden');
+
+async function postar(url, corpo){
+  const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo) });
+  return r;
+}
+
+// ---- Confirmar o link do e-mail ----
+function iniciarConfirmar(){
+  mostrar('tela-confirmar');
+  $('btn-confirmar').addEventListener('click', async () => {
+    const b = $('btn-confirmar');
+    b.disabled = true;
+    esconder('confirmar-erro');
+    try{
+      const r = await postar('/api/entrar/confirmar', { token: tokenLink });
+      if(r.ok){ location.replace('/home'); return; }
+      $('confirmar-erro').textContent = 'This link has expired or was already used. Request a new one below.';
+    }catch(e){
+      $('confirmar-erro').textContent = 'Something went wrong. Please try again.';
+      b.disabled = false;
+      mostrar('confirmar-erro');
+      return;
+    }
+    mostrar('confirmar-erro');
+    esconder('tela-confirmar');
+    iniciarPedir();
+    mostrar('pedir-erro');
+    $('pedir-erro').textContent = 'This link has expired or was already used. Enter your e-mail to get a new one.';
+  });
+}
+
+// ---- Pedir link por e-mail ----
+let contagem = null;
+function iniciarContagem(){
+  const b = $('btn-reenviar');
+  let s = 60;
+  b.disabled = true;
+  b.textContent = `Send again (${s}s)`;
+  clearInterval(contagem);
+  contagem = setInterval(() => {
+    s -= 1;
+    if(s <= 0){ clearInterval(contagem); b.disabled = false; b.textContent = 'Send again'; }
+    else b.textContent = `Send again (${s}s)`;
+  }, 1000);
+}
+
+async function pedir(){
+  const email = $('email').value.trim();
+  esconder('pedir-erro');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+    $('pedir-erro').textContent = 'Please enter a valid e-mail address.';
+    mostrar('pedir-erro');
+    return;
+  }
+  $('btn-pedir').disabled = true;
+  try{
+    const r = await postar('/api/entrar/pedir', { email });
+    if(!r.ok) throw new Error('http ' + r.status);
+    esconder('form-pedir');
+    mostrar('pedir-enviado');
+    iniciarContagem();
+  }catch(e){
+    $('pedir-erro').textContent = 'Something went wrong. Please try again.';
+    mostrar('pedir-erro');
+    $('btn-pedir').disabled = false;
+  }
+}
+
+function iniciarPedir(){
+  mostrar('tela-pedir');
+  $('form-pedir').addEventListener('submit', (e) => { e.preventDefault(); pedir(); });
+  $('btn-reenviar').addEventListener('click', pedir);
+  $('btn-pedir').disabled = false;
+}
+
+// Quem já está com a sessão aberta vai direto pra Home.
+async function iniciar(){
+  if(tokenLink){ iniciarConfirmar(); return; }
+  try{
+    const r = await fetch('/api/sessoes-aluno');
+    if(r.ok){ location.replace('/home'); return; }
+  }catch(e){}
+  iniciarPedir();
+}
+iniciar();
+</script>
+</body>
+</html>

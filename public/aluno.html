@@ -661,13 +661,12 @@ const sessaoParam = params.get('sessao');
 let sessaoId = null;
 
 async function iniciar(){
-  if(!codigo){
-    document.getElementById('app').innerHTML = `<div class="msg">${TEXTOS.linkInvalido}</div>`;
-    return;
-  }
-  let url = '/api/sessao?codigo=' + encodeURIComponent(codigo);
-  if(sessaoParam) url += '&sessao=' + encodeURIComponent(sessaoParam);
-  const r = await fetch(url);
+  // Dois jeitos de entrar: o link antigo (?codigo=) ou a sessão aberta pelo link do e-mail (cookie).
+  const qs = new URLSearchParams();
+  if(codigo) qs.set('codigo', codigo);
+  if(sessaoParam) qs.set('sessao', sessaoParam);
+  const r = await fetch('/api/sessao' + (qs.toString() ? '?' + qs.toString() : ''));
+  if(r.status === 401){ location.replace('/entrar'); return; }
   if(r.status === 404){
     const d = await r.json();
     if(d.erro === 'sessao'){
@@ -790,7 +789,7 @@ function emojisGrandes(){
 function mostrarBoasVindas(nome){
   const el = document.getElementById('boas-vindas');
   if(!el) return;
-  const chave = 'boas-vindas-' + codigo;
+  const chave = 'boas-vindas-' + (codigo || 'login');
   let jaVisitou = false;
   try{ jaVisitou = localStorage.getItem(chave) === '1'; }catch(e){}
   if(jaVisitou) return;
@@ -833,7 +832,7 @@ function renderProgresso(sessoes){
 let sessoesCache = null; // lista de sessões já carregada (pra atualizar os textos ao trocar de visual, sem nova consulta)
 async function carregarAcervo(sessaoAtualId){
   try{
-    const r = await fetch('/api/sessoes-aluno?codigo=' + encodeURIComponent(codigo));
+    const r = await fetch('/api/sessoes-aluno' + (codigo ? '?codigo=' + encodeURIComponent(codigo) : ''));
     const d = await r.json();
     if(!d.sessoes) return;
     sessoesCache = d.sessoes;
@@ -872,7 +871,7 @@ function abrirAcervoLista(){
 }
 
 function abrirSessao(id){
-  window.location.href = '/aluno?codigo=' + encodeURIComponent(codigo) + '&sessao=' + id + (document.documentElement.getAttribute('data-tema') ? '&tema=' + document.documentElement.getAttribute('data-tema') : '');
+  window.location.href = '/aluno?' + (codigo ? 'codigo=' + encodeURIComponent(codigo) + '&' : '') + 'sessao=' + id + (document.documentElement.getAttribute('data-tema') ? '&tema=' + document.documentElement.getAttribute('data-tema') : '');
 }
 
 let timers = {};
@@ -884,7 +883,8 @@ function agendarSalvar(campoId, valor){
   indicator.classList.add('show');
   timers[campoId] = setTimeout(async ()=>{
     try{
-      await fetch('/api/salvar', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ codigo, sessao_id: sessaoId, campo_id: campoId, valor: valor }) });
+      const resp = await fetch('/api/salvar', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ codigo, sessao_id: sessaoId, campo_id: campoId, valor: valor }) });
+      if(!resp.ok){ indicator.innerText = TEXTOS.erroSalvar; return; }
       indicator.innerText = TEXTOS.salvo;
       setTimeout(()=>indicator.classList.remove('show'), 1500);
     }catch(e){

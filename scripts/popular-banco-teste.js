@@ -56,9 +56,10 @@ const explicacao = (titulo, texto) => `<section class="block">
   <p>${texto}</p>
 </section>`;
 
+// E-mails fictícios (domínio .invalid nunca existe). Leo e Bia dividem o e-mail do mesmo responsável (irmãos).
 const alunos = [
   {
-    codigo: 'teste-adulto', nome: 'Ana Teste', data_inicio: '2026-03-02',
+    codigo: 'teste-adulto', nome: 'Ana Teste', data_inicio: '2026-03-02', email: 'ana.teste@example.invalid', email_de: 'aluno',
     sessoes: [
       { titulo: 'Present Simple (teste)', data: '2026-11-10', finalizada: true,
         html: explicacao('Present Simple', 'We use the present simple for routines. <strong>I work every day.</strong>') + '\n' + unjumble('dnd-ps-1', 'I work every day') },
@@ -67,13 +68,13 @@ const alunos = [
     ],
   },
   {
-    codigo: 'teste-crianca', nome: 'Leo Teste', data_inicio: '2026-08-10',
+    codigo: 'teste-crianca', nome: 'Leo Teste', data_inicio: '2026-08-10', email: 'responsavel.teste@example.invalid', email_de: 'responsavel',
     sessoes: [
       { titulo: 'Colors (teste)', data: '2026-11-12', finalizada: false,
         html: explicacao('Colors', 'The sky is <strong>blue</strong>. The sun is <strong>yellow</strong>.') + '\n' + unjumble('dnd-colors-1', 'The sky is blue') },
     ],
   },
-  { codigo: 'teste-semaulas', nome: 'Bia Teste', data_inicio: '2026-11-20', sessoes: [] },
+  { codigo: 'teste-semaulas', nome: 'Bia Teste', data_inicio: '2026-11-20', email: 'responsavel.teste@example.invalid', email_de: 'responsavel', sessoes: [] },
 ];
 
 async function main() {
@@ -86,6 +87,7 @@ async function main() {
     'ALTER TABLE sessoes ADD COLUMN vista_em TEXT',
   ]) { try { await db.execute(sql); } catch (e) {} }
   await db.execute(`CREATE TABLE IF NOT EXISTS respostas (id INTEGER PRIMARY KEY AUTOINCREMENT, sessao_id INTEGER NOT NULL, campo_id TEXT NOT NULL, valor TEXT NOT NULL, atualizada_em TEXT NOT NULL, UNIQUE(sessao_id, campo_id), FOREIGN KEY (sessao_id) REFERENCES sessoes(id))`);
+  await require('../acesso').prepararTabelasAcesso(db); // colunas de e-mail/acesso e tabelas de links e sessões
 
   // Limpa só os alunos fictícios de rodadas anteriores (código começa com "teste-").
   const antigos = await db.execute("SELECT id FROM alunos WHERE codigo LIKE 'teste-%'");
@@ -93,13 +95,15 @@ async function main() {
     const ss = await db.execute({ sql: 'SELECT id FROM sessoes WHERE aluno_id = ?', args: [a.id] });
     for (const s of ss.rows) await db.execute({ sql: 'DELETE FROM respostas WHERE sessao_id = ?', args: [s.id] });
     await db.execute({ sql: 'DELETE FROM sessoes WHERE aluno_id = ?', args: [a.id] });
+    await db.execute({ sql: 'DELETE FROM links_acesso WHERE aluno_id = ?', args: [a.id] });
+    await db.execute({ sql: 'DELETE FROM acessos WHERE aluno_id = ?', args: [a.id] });
     await db.execute({ sql: 'DELETE FROM alunos WHERE id = ?', args: [a.id] });
   }
 
   const agora = new Date().toISOString();
   let segundos = 0;
   for (const a of alunos) {
-    const r = await db.execute({ sql: 'INSERT INTO alunos (codigo, nome, criado_em, data_inicio) VALUES (?, ?, ?, ?)', args: [a.codigo, a.nome, agora, a.data_inicio] });
+    const r = await db.execute({ sql: 'INSERT INTO alunos (codigo, nome, criado_em, data_inicio, email, email_de) VALUES (?, ?, ?, ?, ?, ?)', args: [a.codigo, a.nome, agora, a.data_inicio, a.email || null, a.email_de || null] });
     const alunoId = Number(r.lastInsertRowid);
     for (const s of a.sessoes) {
       // um segundo de diferença por sessão, para "a mais recente" ser sempre a última da lista

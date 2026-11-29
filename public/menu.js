@@ -2,11 +2,10 @@
    Adulto: barra com 4 abas. Visual divertido (data-tema="infantil"): botão grande "Let's play!"
    com "My path" e "My stars". Só lê a URL (?codigo=) e a tag <html>; não depende de mais nada da página. */
 (function(){
+  // Com o link antigo (?codigo=) os links do menu levam o código; com a sessão aberta pelo e-mail, não precisam.
   var codigo;
   try{ codigo = new URLSearchParams(location.search).get('codigo'); }catch(e){}
-  if(!codigo) return;
-
-  var c = encodeURIComponent(codigo);
+  var q = codigo ? '?codigo=' + encodeURIComponent(codigo) : '';
   var caminho = location.pathname.replace(/\/+$/, '');
   var ativa = caminho === '/aluno' ? 'exercises' : caminho === '/home' ? 'home' : caminho === '/journey' ? 'journey' : caminho === '/goals' ? 'goals' : '';
 
@@ -18,10 +17,10 @@
     goals: svg('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>')
   };
   var HREF = {
-    home: '/home?codigo=' + c,
-    exercises: '/aluno?codigo=' + c,
-    journey: '/journey?codigo=' + c,
-    goals: '/goals?codigo=' + c
+    home: '/home' + q,
+    exercises: '/aluno' + q,
+    journey: '/journey' + q,
+    goals: '/goals' + q
   };
 
   var css = [

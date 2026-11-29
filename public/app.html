@@ -60,6 +60,10 @@ try{
   .passos strong{display:block; font-family:var(--font-display); font-weight:800; color:var(--charcoal);}
   .passos span.det{font-size:14px; color:var(--cinza-texto,#6b7178);}
   .amostra{display:inline-block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-amber); background:var(--amber-1); border-radius:var(--raio-pilula); padding:3px 10px; margin:0 0 12px 0;}
+  .sair{text-align:center; margin:8px 0 0 0;}
+  .link-sair{background:none; border:none; padding:6px; font:inherit; font-size:14px; color:var(--cor-cabecalho); opacity:.75; text-decoration:underline; cursor:pointer;}
+  .link-sair:hover{opacity:1;}
+  .link-sair:focus-visible{outline:3px solid var(--amber-bold); outline-offset:2px;}
   .vazio{text-align:center;}
   .vazio .emoji{font-size:44px; line-height:1; margin-bottom:10px;}
 </style>
@@ -110,6 +114,7 @@ const T = {
   goalsTitulo: () => ehInfantil() ? 'My stars' : 'Goals',
   goalsCartao: 'Your goals are on their way',
   goalsTexto: "Soon you'll see your semester goal and every milestone you reach.",
+  sair: 'Sign out of this device',
   visualLigar: '🎨 Fun mode',
   visualDesligar: 'Classic mode'
 };
@@ -159,9 +164,10 @@ let dados = null;
 function mostrarMsg(texto){ document.getElementById('app').innerHTML = `<div class="msg">${esc(texto)}</div>`; }
 
 async function iniciar(){
-  if(!codigo){ mostrarMsg(T.linkInvalido); return; }
+  // Dois jeitos de entrar: o link antigo (?codigo=) ou a sessão aberta pelo link do e-mail (cookie).
   try{
-    const r = await fetch('/api/sessoes-aluno?codigo=' + encodeURIComponent(codigo));
+    const r = await fetch('/api/sessoes-aluno' + (codigo ? '?codigo=' + encodeURIComponent(codigo) : ''));
+    if(r.status === 401){ location.replace('/entrar'); return; }
     if(r.status === 404){ mostrarMsg(T.linkInvalido); return; }
     if(!r.ok) throw new Error('http ' + r.status);
     dados = await r.json();
@@ -193,7 +199,7 @@ function cartaoExercicios(){
   const total = sessoes.length;
   const feitas = sessoes.filter(s => s.finalizada_em).length;
   const pendente = sessoes.find(s => !s.finalizada_em); // a lista vem da mais nova pra mais antiga
-  const hrefBase = '/aluno?codigo=' + encodeURIComponent(codigo);
+  const hrefBase = '/aluno?' + (codigo ? 'codigo=' + encodeURIComponent(codigo) + '&' : '');
   if(total === 0){
     return `<div class="cartao"><p class="rotulo">${esc(T.exKicker())}</p><h2>${esc(T.exNenhum)}</h2></div>`;
   }
@@ -205,13 +211,13 @@ function cartaoExercicios(){
       <h2>${esc(T.exContinue)}</h2>
       <p class="suave">${esc(pendente.titulo)}</p>
       ${barra}
-      <a class="botao" href="${hrefBase}&sessao=${encodeURIComponent(pendente.id)}">${esc(T.exBotao())}</a></div>`;
+      <a class="botao" href="${hrefBase}sessao=${encodeURIComponent(pendente.id)}">${esc(T.exBotao())}</a></div>`;
   }
   return `<div class="cartao"><p class="rotulo">${esc(T.exKicker())}</p>
     <h2>${esc(T.exTudoFeito)}</h2>
     <p class="suave">${esc(T.exTudoFeitoTexto)}</p>
     ${barra}
-    <a class="botao" href="${hrefBase}&sessao=${encodeURIComponent(sessoes[0].id)}">${esc(T.exBotaoRever)}</a></div>`;
+    <a class="botao" href="${hrefBase}sessao=${encodeURIComponent(sessoes[0].id)}">${esc(T.exBotaoRever)}</a></div>`;
 }
 
 // Pacote e próximos passos só aparecem quando houver dados. Os dados reais chegam com o Notion (etapas
@@ -263,7 +269,14 @@ function render(){
     subtitulo = T.boasVindas;
     corpo = cartaoExercicios() + cartaoPacote() + cartaoProximos();
   }
-  document.getElementById('app').innerHTML = cabecalho(titulo, subtitulo) + `<main class="conteudo">${corpo}</main>`;
+  const sair = dados.via === 'sessao'
+    ? `<p class="sair"><button type="button" class="link-sair" onclick="sair()">${esc(T.sair)}</button></p>` : '';
+  document.getElementById('app').innerHTML = cabecalho(titulo, subtitulo) + `<main class="conteudo">${corpo}${sair}</main>`;
+}
+
+async function sair(){
+  try{ await fetch('/api/sair', { method:'POST' }); }catch(e){}
+  location.replace('/entrar');
 }
 
 iniciar();
