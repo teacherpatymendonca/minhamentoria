@@ -170,10 +170,48 @@ async function lerCadastro(notionAlunoId, estrito = false) {
 // Devolve o nome do público, null (campo vazio no Notion) ou undefined (não deu para ler agora).
 async function lerPublico(notionAlunoId) { return (await lerCadastro(notionAlunoId, false)).publico; }
 
+const mesmoId = (a, b) => String(a || '').replace(/-/g, '').toLowerCase() === String(b || '').replace(/-/g, '').toLowerCase();
+
+// Material da aula (título + link): cada um fica guardado por 24h, porque raramente muda e cada leitura é uma
+// chamada ao Notion. Só aceita links http/https.
+const TTL_MATERIAL_H = 24;
+async function lerMaterial(db, id) {
+  const chave = 'mat:' + id;
+  const r = await db.execute({ sql: 'SELECT valor, atualizado_em FROM cache_notion WHERE chave = ?', args: [chave] });
+  const guardado = r.rows[0];
+  if (guardado && guardado.atualizado_em > new Date(Date.now() - TTL_MATERIAL_H * 3600000).toISOString()) return JSON.parse(guardado.valor);
+  try {
+    const pg = await lerPagina(id);
+    const url = link(pg, 'Link do arquivo');
+    const mat = url ? { titulo: titulo(pg, 'Título do material'), url } : null;
+    await db.execute({ sql: 'INSERT INTO cache_notion (chave, valor, atualizado_em) VALUES (?, ?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em', args: [chave, JSON.stringify(mat), new Date().toISOString()] });
+    return mat;
+  } catch (e) {
+    if (e.codigo === 'sem_notion' || e.codigo === 'sem_acesso') throw e;
+    return guardado ? JSON.parse(guardado.valor) : null; // Notion fora do ar: usa a última cópia, se houver
+  }
+}
+// Lê vários materiais, no máximo 3 ao mesmo tempo (o Notion limita a cerca de 3 pedidos por segundo).
+async function lerMateriais(db, ids) {
+  const saida = {};
+  const fila = [...ids];
+  const trabalhador = async () => { while (fila.length) { const id = fila.shift(); const m = await lerMaterial(db, id); if (m) saida[id] = m; } };
+  await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
+  return saida;
+}
+
+const AULAS_COM_MATERIAL = 12;   // as 12 aulas mais recentes mostram o material
+const MAX_AULAS_MATERIAL = 24;   // trava de segurança (aulas em que o aluno faltou entram mesmo que sejam antigas)
+const MAX_MATERIAIS = 40;
+
+// Aula de dupla/grupo (mais de um aluno na linha) em que ESTE aluno consta em "Ausentes".
+const faltouNaAula = (a, notionAlunoId) => a.alunosN > 1 && (a.ausentesIds || []).some((id) => mesmoId(id, notionAlunoId));
+
 // Leitura "bruta" (fica só no servidor e no cache do banco do app; NUNCA vai direto para o aluno).
-// Nunca são lidos: "Observações da aula", "Ausentes", "Link da gravação" e "Resultado / observações" do arco.
-// "Exceção concedida" é lida só para o cálculo do saldo (ver regras.js) e nunca sai do servidor para o aluno.
-async function lerBruto(notionAlunoId, hoje) {
+// Nunca são lidos: "Observações da aula" e "Resultado / observações" do arco.
+// "Exceção concedida" (cálculo do saldo), "Ausentes" e "Link da gravação" são lidos, mas só saem para o aluno pelas
+// regras de privacidade de montarJornada (ele só vê SE ELE mesmo faltou; a gravação só em aula de dupla/grupo).
+async function lerBruto(db, notionAlunoId, hoje) {
   const filtroAluno = { property: 'Aluno', relation: { contains: notionAlunoId } };
   const [linhasPacotes, linhasAulas, cadastro] = await Promise.all([
     consultar(FONTES.pacotes, filtroAluno),
@@ -202,6 +240,9 @@ async function lerBruto(notionAlunoId, hoje) {
       reposicaoDe: relacao(l, 'Reposição de'),
       repostaEm: relacao(l, 'Reposta em'),
       excecao: checkbox(l, 'Exceção concedida'),
+      alunosN: relacao(l, 'Aluno').length,           // só a quantidade: os outros alunos nunca são identificados
+      ausentesIds: relacao(l, 'Ausentes'),
+      gravacao: link(l, 'Link da gravação'),
     };
   }).filter((a) => dentroDoPeriodo(a.data, pacote));
 
@@ -214,16 +255,14 @@ async function lerBruto(notionAlunoId, hoje) {
       arcos[id] = { nome: titulo(pg, 'Arco'), objetivo: texto(pg, 'Objetivo do arco') };
     } catch (e) { if (e.codigo === 'sem_notion' || e.codigo === 'sem_acesso') throw e; }
   }
-  const materiais = {};
-  for (const id of [...new Set(visiveis.slice(0, 1).flatMap((a) => a.materiaisIds))]) { // só a aula mais recente mostra o material
-    try {
-      const pg = await lerPagina(id);
-      const url = link(pg, 'Link do arquivo');
-      if (url) materiais[id] = { titulo: titulo(pg, 'Título do material'), url };
-    } catch (e) { if (e.codigo === 'sem_notion' || e.codigo === 'sem_acesso') throw e; }
-  }
+  const aulasComMaterial = [
+    ...visiveis.slice(0, AULAS_COM_MATERIAL),
+    ...visiveis.slice(AULAS_COM_MATERIAL).filter((a) => faltouNaAula(a, notionAlunoId)), // "o material do dia" de quem faltou
+  ].slice(0, MAX_AULAS_MATERIAL);
+  const idsMateriais = [...new Set(aulasComMaterial.flatMap((a) => a.materiaisIds))].slice(0, MAX_MATERIAIS);
+  const materiais = await lerMateriais(db, idsMateriais);
 
-  return { publico: cadastro.publico, tipo: cadastro.tipo, pacote, aulas, arcos, materiais };
+  return { publico: cadastro.publico, tipo: cadastro.tipo, alunoNotionId: notionAlunoId, pacote, aulas, arcos, materiais };
 }
 
 // O que o aluno vê na linha do tempo: aulas dadas (Realizada e Reposição) até hoje, a mais recente primeiro.
@@ -240,7 +279,9 @@ function classificarBruto(bruto, hoje) {
   );
 }
 
-// Visão do ALUNO: lista fechada de campos. Nada de Exceção, Observações, Ausentes, gravação nem regras internas.
+// Visão do ALUNO: lista fechada de campos. Nada de Exceção, Observações nem regras internas.
+// Privacidade (REGRAS-APP.md): "faltou" só diz se ELE mesmo faltou (nunca quem mais faltou), e a gravação (que
+// mostra os outros alunos, inclusive crianças) só sai para aulas de dupla/grupo de que ele fazia parte.
 function montarJornada(bruto, hoje) {
   const cls = classificarBruto(bruto, hoje);
   const p = bruto.pacote;
@@ -261,6 +302,8 @@ function montarJornada(bruto, hoje) {
       licao: a.licao,
       arco: a.arcoId && bruto.arcos[a.arcoId] ? { id: a.arcoId, ...bruto.arcos[a.arcoId] } : null,
       materiais: a.materiaisIds.map((id) => bruto.materiais[id]).filter(Boolean),
+      gravacao: a.alunosN > 1 && a.gravacao ? a.gravacao : null,
+      faltou: faltouNaAula(a, bruto.alunoNotionId),
     })),
   };
 }
@@ -276,12 +319,16 @@ function conferirJornada(bruto, hoje) {
     consumidas: cls.consumidas,
     restam: p && p.contratadas != null ? Math.max(p.contratadas - cls.consumidas, 0) : null,
     limiteMensal: cls.limiteMensal,
-    detalhes: cls.detalhes.map((d) => ({ nome: d.nome, data: d.data, situacao: d.situacao, excecao: d.excecao, efeito: d.efeito, motivo: d.motivo, prazo: d.prazo, reposicaoEm: d.reposicaoEm || null })),
+    detalhes: cls.detalhes.map((d) => {
+      const a = bruto.aulas.find((x) => x.id === d.id) || {};
+      return { nome: d.nome, data: d.data, situacao: d.situacao, excecao: d.excecao, efeito: d.efeito, motivo: d.motivo, prazo: d.prazo, reposicaoEm: d.reposicaoEm || null,
+        emGrupo: (a.alunosN || 0) > 1, ausente: faltouNaAula(a, bruto.alunoNotionId), temGravacao: !!a.gravacao, nMateriais: (a.materiaisIds || []).length };
+    }),
   };
 }
 
-const chaveBruto = (notionAlunoId) => 'bruto:' + notionAlunoId;
-const brutoComCache = (db, notionAlunoId, hoje, opcoes) => comCache(db, chaveBruto(notionAlunoId), () => lerBruto(notionAlunoId, hoje), opcoes);
+const chaveBruto = (notionAlunoId) => 'bruto2:' + notionAlunoId; // bruto2: formato da Etapa 6 (inclui Ausentes e gravação)
+const brutoComCache = (db, notionAlunoId, hoje, opcoes) => comCache(db, chaveBruto(notionAlunoId), () => lerBruto(db, notionAlunoId, hoje), opcoes);
 
 module.exports = {
   configurado, prepararTabelasNotion, listarAlunosNotion, sugerirVinculo, brutoComCache, montarJornada, conferirJornada, lerPublico, hojeBR,

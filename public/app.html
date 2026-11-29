@@ -85,6 +85,13 @@ try{
   .mini-cartao{background:var(--amber-3); border-radius:var(--raio-caixa); padding:12px 16px; box-shadow:var(--sombra-card); color:var(--charcoal);}
   .mini-data{display:block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-amber);}
   .mini-topicos{display:block; font-size:14px; color:var(--cinza-texto,#6b7178);}
+  .mini-faltou{display:block; font-size:14px; font-style:italic; color:var(--ink-amber); margin-top:2px;}
+  .mini-links{display:flex; flex-wrap:wrap; gap:8px 14px; margin-top:6px;}
+  .mini-link{font-family:var(--font-label); font-weight:700; font-size:13px; color:var(--ink-amber); text-decoration:underline; text-underline-offset:3px;}
+  .mini-link:hover{color:var(--amber-bold);}
+  .mini-link:focus-visible{outline:3px solid var(--amber-bold); outline-offset:2px;}
+  .etiqueta-faltou{background:var(--amber-1) !important; color:var(--ink-amber) !important; border:1px solid var(--amber-bold);}
+  .aviso-faltou{margin:0 0 12px 0 !important; padding:10px 14px; background:var(--amber-1); border-radius:var(--raio-caixa); font-size:15px;}
   .trilha-arco{margin:0 0 10px -26px !important; padding-left:26px; color:var(--cor-cabecalho);}
   .trilha-arco strong{display:block; font-family:var(--font-display); font-size:17px;}
   .trilha-arco span{display:block; font-size:14px; opacity:.8;}
@@ -161,6 +168,10 @@ const T = {
   reposCanceladaDetalhePrazo: (prazo) => `Let's find a new time together, by ${prazo}.`,
   pacoteReposicoes: (n) => `${n} make-up ${n === 1 ? 'lesson' : 'lessons'} to schedule`,
   ate: (d) => `by ${d}`,
+  gravacao: 'Watch the recording',
+  faltouEtiqueta: 'Catch up',
+  faltouTexto: "You couldn't join this lesson. Here are the material and the recording, so you can catch up whenever you like.",
+  faltouTextoCurto: 'You missed this one. The material and the recording are here for you.',
   ouvir: 'Listen',
   ouvirRotulo: "Listen to Teacher Paty's note",
   abrirMaterial: 'Open the lesson material',
@@ -299,7 +310,8 @@ const JORNADA_DEMO = {
       licao:'Write five sentences about places you have visited.',
       arco:{ id:'a1', nome:'Travel English', objetivo:'Talk about trips and ask for help while travelling.' },
       materiais:[{ titulo:'Trip vocabulary slides', url:'https://example.com/' }] },
-    { id:'d2', nome:'At the airport', data:'2027-03-11', reposicao:false, topicos:'Check-in vocabulary · polite requests', resumo:'', licao:'', arco:{ id:'a1', nome:'Travel English', objetivo:'' }, materiais:[] },
+    { id:'d2', nome:'At the airport', data:'2027-03-11', reposicao:false, topicos:'Check-in vocabulary · polite requests', resumo:'', licao:'', arco:{ id:'a1', nome:'Travel English', objetivo:'' },
+      materiais:[{ titulo:'Airport vocabulary', url:'https://example.com/' }], gravacao:'https://example.com/', faltou:true },
     { id:'d3', nome:'Hotel conversations', data:'2027-03-08', reposicao:true, topicos:'Booking a room · making a complaint politely', resumo:'', licao:'', arco:{ id:'a1', nome:'Travel English', objetivo:'' }, materiais:[] },
     { id:'d4', nome:'Introductions and small talk', data:'2027-03-01', reposicao:false, topicos:'Present simple · talking about routines', resumo:'', licao:'', arco:null, materiais:[] }
   ]
@@ -410,13 +422,19 @@ function cartaoReposicoes(){
 // ---- Journey: linha do tempo das aulas (a mais recente primeiro; só ela vem aberta) ----
 function textoLongo(t){ return esc(t).replace(/\n/g, '<br>'); }
 
+const marcaAula = (a) => (a.reposicao ? `<span class="etiqueta">${esc(T.makeup)}</span>` : '') + (a.faltou ? `<span class="etiqueta etiqueta-faltou">${esc(T.faltouEtiqueta)}</span>` : '');
+const linkNovaAba = (url, texto, cls) => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${texto}</a>`;
+
 function aulaAberta(a){
-  const marca = a.reposicao ? `<span class="etiqueta">${esc(T.makeup)}</span>` : '';
-  const materiais = (a.materiais || []).map(m =>
-    `<a class="botao" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc((a.materiais.length > 1 && m.titulo) ? T.abrirMaterialNome(m.titulo) : T.abrirMaterial)}</a>`).join(' ');
+  const marca = marcaAula(a);
+  const botoesMaterial = (a.materiais || []).map(m =>
+    linkNovaAba(m.url, esc((a.materiais.length > 1 && m.titulo) ? T.abrirMaterialNome(m.titulo) : T.abrirMaterial), 'botao'));
+  if(a.gravacao) botoesMaterial.push(linkNovaAba(a.gravacao, '🎥 ' + esc(T.gravacao), 'botao'));
+  const materiais = botoesMaterial.join(' ');
   return `<li class="aula"><div class="cartao">
     <p class="rotulo">${esc(T.ultimaAula)} · ${esc(fmtData(a.data))}</p>
     <h2>${esc(a.nome)} ${marca}</h2>
+    ${a.faltou ? `<p class="aviso-faltou">${esc(T.faltouTexto)}</p>` : ''}
     ${a.topicos ? `<p class="rotulo mini">${esc(T.topicos)}</p><p>${textoLongo(a.topicos)}</p>` : ''}
     ${a.resumo ? `<blockquote class="recado"><span class="rotulo mini">${esc(T.recado)}</span>${ehInfantil() && podeFalar ? `<button type="button" class="falar" data-falar-nota aria-label="${esc(T.ouvirRotulo)}">🔊 ${esc(T.ouvir)}</button>` : ''}${textoLongo(a.resumo)}</blockquote>` : ''}
     ${a.licao ? `<p class="rotulo mini">${esc(T.licao)}</p><p>${textoLongo(a.licao)}</p>` : ''}
@@ -425,11 +443,15 @@ function aulaAberta(a){
 }
 
 function aulaCompacta(a){
-  const marca = a.reposicao ? `<span class="etiqueta">${esc(T.makeup)}</span>` : '';
+  const marca = marcaAula(a);
+  const links = (a.materiais || []).map(m => linkNovaAba(m.url, '📎 ' + esc(m.titulo || T.abrirMaterial), 'mini-link'));
+  if(a.gravacao) links.push(linkNovaAba(a.gravacao, '🎥 ' + esc(T.gravacao), 'mini-link'));
   return `<li class="aula compacta"><div class="mini-cartao">
     <span class="mini-data">${esc(fmtData(a.data))}</span>
     <strong>${esc(a.nome)}</strong> ${marca}
     ${a.topicos ? `<span class="mini-topicos">${esc(a.topicos)}</span>` : ''}
+    ${a.faltou ? `<span class="mini-faltou">${esc(T.faltouTextoCurto)}</span>` : ''}
+    ${links.length ? `<span class="mini-links">${links.join('')}</span>` : ''}
   </div></li>`;
 }
 
