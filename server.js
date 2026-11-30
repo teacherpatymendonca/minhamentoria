@@ -8,7 +8,6 @@ const path = require('path');
 const { createClient } = require('@libsql/client');
 const acesso = require('./acesso');
 const notion = require('./notion');
-const { gerarPdf, nomeDoArquivo } = require('./relatorio-pdf');
 
 const db = process.env.TURSO_URL
   ? createClient({ url: process.env.TURSO_URL, authToken: process.env.TURSO_TOKEN })
@@ -238,11 +237,19 @@ const server = http.createServer(async (req, res) => {
       const quem = await acesso.resolverAluno(db, req, url.searchParams.get('codigo'));
       if (quem.erro) return negarAcesso(res, quem);
       if (!notion.configurado() || !quem.aluno.notion_aluno_id) return responderJSON(res, 404, { erro: 'sem_relatorio' });
+      // A biblioteca de PDF só é carregada aqui (não no início do servidor): se ela falhar em algum ambiente,
+      // só o PDF deixa de funcionar e o resto do app continua de pé.
+      let pdfLib;
+      try { pdfLib = require('./relatorio-pdf'); } catch (e) {
+        console.error('[RELATORIO] biblioteca de PDF indisponivel:', e.code || '', String(e.message || e).slice(0, 300));
+        return responderJSON(res, 500, { erro: 'pdf' });
+      }
       try {
         const hoje = notion.hojeBR();
         const bruto = await notion.brutoComCache(db, quem.aluno.notion_aluno_id, hoje);
         const relatorio = notion.montarRelatorio(bruto, hoje);
         if (!relatorio) return responderJSON(res, 404, { erro: 'sem_relatorio' });
+        const { gerarPdf, nomeDoArquivo } = pdfLib;
         const pdf = await gerarPdf(relatorio, { nome: quem.aluno.nome });
         res.writeHead(200, {
           'Content-Type': 'application/pdf',
