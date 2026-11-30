@@ -52,6 +52,8 @@ try{
   .botao{display:inline-block; font-family:var(--font-label); font-weight:700; font-size:13px; letter-spacing:0.06em; text-transform:uppercase; background:var(--amber-bold); border:none; color:var(--sobre-destaque); padding:14px 28px; border-radius:var(--raio-botao); cursor:pointer; text-decoration:none;}
   .botao:hover{background:var(--amber-2); color:var(--charcoal);}
   .botao:focus-visible{outline:3px solid var(--ink-amber); outline-offset:2px;}
+  .botao-pequeno{padding:9px 20px; font-size:12px; margin-top:8px;}
+  .botao:disabled{opacity:.6; cursor:default;}
   [data-tema="infantil"] .botao{font-size:16px; letter-spacing:0.01em; text-transform:none; font-weight:900; box-shadow:0 4px 0 rgba(74,35,90,0.35);}
   .numero-grande{font-family:var(--font-display); font-weight:900; font-size:34px; line-height:1.1; color:var(--charcoal); margin:0 0 2px 0;}
   .passos{list-style:none; padding:0; margin:0;}
@@ -230,6 +232,14 @@ const T = {
   ouvirRotulo: "Listen to Teacher Paty's note",
   abrirMaterial: 'Open the lesson material',
   abrirMaterialNome: (titulo) => `Open: ${titulo}`,
+  praticaKicker: () => ehInfantil() ? 'Bonus missions' : 'Practice more',
+  praticaTitulo: () => ehInfantil() ? 'Want to play more?' : 'Practice what we saw',
+  praticaTexto: (tema) => tema ? `Extra exercises to go with your latest lesson: ${tema}.` : 'Extra exercises to go with your latest lesson.',
+  praticaBotao: () => ehInfantil() ? "Let's play!" : 'Practice',
+  praticaContinuar: 'Continue',
+  praticaAbrindo: 'Opening...',
+  praticaIndisponivel: "That one isn't available right now. Try another!",
+  praticaErro: 'Something went wrong. Please try again in a moment.',
   sair: 'Sign out of this device',
   visualLigar: '🎨 Fun mode',
   visualDesligar: 'Classic mode'
@@ -333,8 +343,71 @@ async function iniciar(){
   }catch(e){ mostrarMsg(T.erro); return; }
   aplicarPublico(dados.publico);
   if(secao === 'home' || secao === 'journey' || secao === 'goals' || secao === 'report'){ await carregarJornada(); }
+  if(secao === 'home' || secao === 'journey'){ await carregarPratica(); }
   render();
 }
+
+// "Practice what we saw": exercícios do Banco de Códigos ligados ao tema da última aula (o servidor escolhe e confere tudo).
+// É um extra: se falhar ou não houver sugestão, o cartão simplesmente não aparece.
+async function carregarPratica(){
+  if(demo){ dados.pratica = PRATICA_DEMO; return; }
+  try{
+    const r = await fetch('/api/pratica' + (codigo ? '?codigo=' + encodeURIComponent(codigo) : ''));
+    if(r.ok){ const p = await r.json(); if(p.disponivel) dados.pratica = p; }
+  }catch(e){}
+}
+const PRATICA_DEMO = { disponivel: true, tema: ['Simple Past'], sugestoes: [
+  { id: 'demo-1', titulo: 'Simple Past Practice', ling: ['Simple Past'], tipos: ['Fill in the blanks'], andamento: false, sessao_id: null },
+  { id: 'demo-2', titulo: 'Past Tense Game', ling: ['Simple Past'], tipos: ['Matching'], andamento: true, sessao_id: 1 }
+] };
+
+function cartaoPratica(){
+  const p = dados.pratica;
+  if(!p || !p.sugestoes || !p.sugestoes.length) return '';
+  const itens = p.sugestoes.map(s => `<li><span class="ico" aria-hidden="true">${ehInfantil() ? '🎮' : '✏️'}</span>
+    <div><strong>${esc(s.titulo)}</strong>${s.tipos && s.tipos.length ? `<span class="det">${esc(s.tipos.join(' · '))}</span>` : ''}
+    <div><button type="button" class="botao botao-pequeno" data-pratica="${esc(s.id)}">${esc(s.andamento ? T.praticaContinuar : T.praticaBotao())}</button></div></div></li>`).join('');
+  return `<div class="cartao">
+    ${demo ? `<span class="amostra">${esc(T.amostra)}</span>` : ''}
+    <p class="rotulo">${esc(T.praticaKicker())}</p>
+    <h2>${esc(T.praticaTitulo())}</h2>
+    <p class="suave">${esc(T.praticaTexto((p.tema || []).join(' · ')))}</p>
+    <p class="aviso-faltou" id="pratica-msg" role="status" hidden></p>
+    <ul class="passos">${itens}</ul></div>`;
+}
+
+async function abrirPratica(btn){
+  const msg = document.getElementById('pratica-msg');
+  const dizer = (t) => { if(msg){ msg.textContent = t; msg.hidden = !t; } };
+  dizer('');
+  if(demo){ dizer(T.amostra); return; }
+  const rotulo = btn.textContent;
+  document.querySelectorAll('[data-pratica]').forEach(b => { b.disabled = true; });
+  btn.textContent = T.praticaAbrindo;
+  try{
+    const r = await fetch('/api/pratica/abrir', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ codigo, id: btn.getAttribute('data-pratica') }) });
+    if(r.status === 401){ location.replace('/entrar'); return; }
+    if(r.ok){
+      const j = await r.json();
+      location.href = '/aluno?' + (codigo ? 'codigo=' + encodeURIComponent(codigo) + '&' : '') + 'sessao=' + encodeURIComponent(j.sessao_id);
+      return;
+    }
+    // não abriu (código barrado, ou ficou desatualizado): atualiza a lista e avisa com carinho
+    if(r.status === 422 || r.status === 403){
+      delete dados.pratica; await carregarPratica(); render();
+      const m2 = document.getElementById('pratica-msg');
+      if(m2){ m2.textContent = T.praticaIndisponivel; m2.hidden = false; }
+      return;
+    }
+    dizer(T.praticaErro);
+  }catch(e){ dizer(T.praticaErro); }
+  document.querySelectorAll('[data-pratica]').forEach(b => { b.disabled = false; });
+  btn.textContent = rotulo;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-pratica]');
+  if(b && !b.disabled) abrirPratica(b);
+});
 
 // Aulas e pacote vêm do Notion (o servidor guarda uma cópia por poucos minutos). Se não houver vínculo ou o
 // Notion estiver fora do ar, a tela continua funcionando, só sem essa parte.
@@ -621,7 +694,7 @@ function viewJourney(){
   if(dados.jornadaErro) return cartaoEmBreve('🌤️', T.jornadaErroTitulo, T.jornadaErroTexto);
   const j = jornadaOk();
   if(!j) return cartaoEmBreve('🧭', T.journeyCartao, T.journeyTexto);
-  return cartaoRelatorio() + cartaoPacote() + cartaoReposicoes() + linhaDoTempo(j.aulas || []);
+  return cartaoRelatorio() + cartaoPacote() + cartaoReposicoes() + cartaoPratica() + linhaDoTempo(j.aulas || []);
 }
 
 function cartaoProximos(){
@@ -654,7 +727,7 @@ function render(){
   } else {
     titulo = T.oi(primeiroNome);
     subtitulo = T.boasVindas;
-    corpo = cartaoRelatorio() + cartaoExercicios() + cartaoPacote() + cartaoProximos();
+    corpo = cartaoRelatorio() + cartaoExercicios() + cartaoPratica() + cartaoPacote() + cartaoProximos();
   }
   const sair = dados.via === 'sessao'
     ? `<p class="sair"><button type="button" class="link-sair" onclick="sair()">${esc(T.sair)}</button></p>` : '';

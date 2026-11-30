@@ -339,10 +339,12 @@ function textoAlertaSessao(sessoesAluno){
   return dias > DIAS_LIMITE_SEM_SESSAO ? `sem sessão há ${dias} dias` : null;
 }
 
+const ehPratica = (s) => s.origem === 'pratica';
+
 function renderizar(){
   const criterioOrdenacao = document.getElementById('ordenar-alunos')?.value || 'nome';
   const contagemSessoes = {};
-  dadosPainel.sessoes.forEach(s => { contagemSessoes[s.aluno_id] = (contagemSessoes[s.aluno_id] || 0) + 1; });
+  dadosPainel.sessoes.filter(s => !ehPratica(s)).forEach(s => { contagemSessoes[s.aluno_id] = (contagemSessoes[s.aluno_id] || 0) + 1; });
 
   const alunosOrdenados = [...dadosPainel.alunos].sort((a, b) => {
     if(criterioOrdenacao === 'recente') return new Date(b.criado_em) - new Date(a.criado_em);
@@ -362,18 +364,20 @@ function renderizar(){
     lista.innerHTML = '<p class="small">Nenhum aluno encontrado.</p>';
   } else {
   lista.innerHTML = alunosFiltrados.map(a => {
-    const sessoesAluno = dadosPainel.sessoes.filter(s => s.aluno_id === a.id);
+    const sessoesTodas = dadosPainel.sessoes.filter(s => s.aluno_id === a.id);
+    const sessoesAluno = sessoesTodas.filter(s => !ehPratica(s)); // as suas; a prática que o aluno abriu sozinho não entra nas contas nem nos alertas
     const link = `${location.origin}/aluno?codigo=${a.codigo}`;
     const qtd = sessoesAluno.length;
     const novas = sessoesAluno.filter(s => s.finalizada_em && (!s.vista_em || s.vista_em < s.finalizada_em)).length;
     const selo = novas > 0 ? `<span class="selo-novo">${novas} nova${novas > 1 ? 's' : ''}</span>` : '';
     const alertaTexto = textoAlertaSessao(sessoesAluno);
     const seloAlerta = alertaTexto ? `<span class="selo-alerta">⚠ ${alertaTexto}</span>` : '';
-    const sessoesHtml = qtd === 0
+    const sessoesHtml = sessoesTodas.length === 0
       ? '<p class="small">Sem sessões ainda.</p>'
-      : sessoesAluno.map(s => {
+      : sessoesTodas.map(s => {
           const fin = s.finalizada_em ? '<span class="selo-fin">✓ finalizada</span>' : '<span class="selo-aberta">em aberto</span>';
-          return `<div class="sessao-item"><strong>${s.titulo}</strong> ${fin}<br>
+          const seloPratica = ehPratica(s) ? ' <span class="selo-aberta" title="O aluno abriu sozinho, a partir das sugestões de prática">· prática</span>' : '';
+          return `<div class="sessao-item"><strong>${s.titulo}</strong>${seloPratica} ${fin}<br>
             <button class="ghost" onclick="verRespostas(${s.id}, '${s.titulo.replace(/'/g,"")}', '${a.nome.replace(/'/g,"")}', '${s.data_sessao || ''}')">Ver respostas</button>
             <button class="ghost" onclick="renomearSessao(${s.id}, '${s.titulo.replace(/'/g,"")}', '${s.data_sessao || ''}')">Renomear</button>
             <button class="ghost" onclick="editarConteudo(${s.id})">Editar conteúdo</button>
@@ -401,7 +405,7 @@ function renderizar(){
   }).join('');
   }
 
-  const totalNovas = dadosPainel.sessoes.filter(s => s.finalizada_em && (!s.vista_em || s.vista_em < s.finalizada_em)).length;
+  const totalNovas = dadosPainel.sessoes.filter(s => !ehPratica(s) && s.finalizada_em && (!s.vista_em || s.vista_em < s.finalizada_em)).length;
   const aviso = document.getElementById('aviso-novas');
   if(aviso){
     aviso.innerHTML = totalNovas > 0 ? `${totalNovas} sessão${totalNovas > 1 ? 'ões' : ''} finalizada${totalNovas > 1 ? 's' : ''} esperando você` : '';
@@ -446,12 +450,13 @@ function blocoNotion(a){
   }
   const vinculado = !!a.notion_aluno_id;
   return `<div class="acesso-box" onclick="event.stopPropagation()">
-    <p><strong>Notion:</strong> ${vinculado ? '✓ vinculado' : '<span class="small">não vinculado (a aba Journey fica em "em breve")</span>'}</p>
+    <p><strong>Notion:</strong> ${vinculado ? '✓ vinculado' + (a.pratica_desligada ? ' <span class="small">· prática desligada para este aluno</span>' : '') : '<span class="small">não vinculado (a aba Journey fica em "em breve")</span>'}</p>
     <div class="aluno-acoes">
       <button class="ghost" onclick="vincularNotion(${a.id})">${vinculado ? 'Trocar vínculo' : 'Vincular ao Notion'}</button>
       ${vinculado ? `<button class="ghost" onclick="conferirNotion(${a.id})">Conferir contagem do pacote</button>
       <button class="ghost" onclick="sincronizarNotion(${a.id})">Atualizar do Notion agora</button>
-      <button class="ghost danger" onclick="desvincularNotion(${a.id}, '${a.nome.replace(/'/g,"")}')">Desvincular</button>` : ''}
+      <button class="ghost" onclick="alternarPratica(${a.id}, ${a.pratica_desligada ? 'true' : 'false'})">${a.pratica_desligada ? 'Ligar sugestões de prática' : 'Desligar sugestões de prática'}</button>
+      <button class="ghost danger"onclick="desvincularNotion(${a.id}, '${a.nome.replace(/'/g,"")}')">Desvincular</button>` : ''}
     </div>
   </div>`;
 }
@@ -550,7 +555,26 @@ async function conferirNotion(alunoId){
         + (rr.disponivel ? ` Unidades concluídas: ${rr.unidadesConcluidas}; temas listados: ${rr.temas}.` : '')
         + (rr.temRecado ? ' Recado do semestre: cadastrado.' : ' Recado do semestre: não cadastrado (opcional: crie uma propriedade de texto chamada "Recado do semestre" no banco Pacotes 2027).');
   }
-  await modalAlerta(cab + '\n\n' + (metasTxt ? metasTxt + '\n\n' : '') + (relTxt ? relTxt + '\n\n' : '') + linhas);
+  // Praticar o que vimos (Etapa 9): o que o aluno recebe de sugestão e o que foi barrado por segurança.
+  let praticaTxt = '';
+  if(c.praticaLigada === false) praticaTxt = 'Praticar o que vimos: DESLIGADO para este aluno.';
+  else if(c.praticas && c.praticas.erro) praticaTxt = 'Praticar o que vimos: não consegui ler o Banco de Códigos agora (confira se o banco foi compartilhado com a integração).';
+  else if(c.praticas){
+    const pp = c.praticas;
+    const etiquetas = pp.base ? (pp.base.ling.length ? pp.base.ling : pp.base.temas).join(', ') : '';
+    const base = pp.base ? `base: aula de ${dmy(pp.base.data)} (${etiquetas || 'sem etiquetas'})` : 'sem etiquetas nos materiais das últimas aulas (preencha "Conteúdo linguístico" nos materiais para gerar sugestões)';
+    const motivos = { cita_nome: (x) => `o texto cita "${x.nome}", que é o aluno para quem foi feito`, sem_codigo: () => 'não achei bloco de código na página', grande: () => 'o código é grande demais' };
+    praticaTxt = [`Praticar o que vimos: ${base}.`,
+      ...(pp.sugestoes.length ? pp.sugestoes.map(x => `   • ${x.titulo} (${x.nivel || 'sem nível'}, ${x.pontos} pts)${x.aberta ? ' [já aberto pelo aluno]' : ''}`) : ['   nenhuma sugestão no momento']),
+      ...pp.bloqueados.map(x => `   ⚠ barrado: ${x.titulo}: ` + (motivos[x.motivo] ? motivos[x.motivo](x) : x.motivo))].join('\n');
+  }
+  await modalAlerta(cab + '\n\n' + (metasTxt ? metasTxt + '\n\n' : '') + (relTxt ? relTxt + '\n\n' : '') + (praticaTxt ? praticaTxt + '\n\n' : '') + linhas);
+}
+
+async function alternarPratica(alunoId, estavaDesligada){
+  const r = await chamarNotion('pratica', { aluno_id: alunoId, ligada: !!estavaDesligada });
+  if(!r.ok){ await modalAlerta('Erro ao salvar. Tente de novo.'); return; }
+  await recarregar();
 }
 
 async function sincronizarNotion(alunoId){

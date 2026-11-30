@@ -53,6 +53,32 @@ async function guardarPublico(aluno, publico) {
   await db.execute({ sql: 'UPDATE alunos SET publico = ? WHERE id = ?', args: [novo, aluno.id] });
 }
 
+function escaparHtml(t) {
+  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// Sugestões de prática de um aluno: as do Notion (Banco de Códigos x última aula), sem as já concluídas por ele
+// e sem as barradas por segurança. As já começadas voltam com o número da sessão ("continuar").
+async function praticasDoAluno(aluno) {
+  const hoje = notion.hojeBR();
+  const bruto = await notion.brutoComCache(db, aluno.notion_aluno_id, hoje);
+  const banco = await notion.bancoComCache(db);
+  const { base, sugestoes } = notion.sugerirPraticas(bruto, banco, hoje);
+  const bloqueios = await notion.bloqueiosPratica(db);
+  const feitas = await db.execute({ sql: `SELECT id, fonte_id, finalizada_em FROM sessoes WHERE aluno_id = ? AND origem = 'pratica'`, args: [aluno.id] });
+  const porFonte = {};
+  for (const r of feitas.rows) porFonte[r.fonte_id] = r;
+  const lista = [];
+  for (const s of sugestoes) {
+    if (bloqueios[s.id]) continue;
+    const j = porFonte[s.id];
+    if (j && j.finalizada_em) continue;
+    lista.push({ ...s, sessaoId: j ? Number(j.id) : null });
+  }
+  const bloqueados = sugestoes.filter((s) => bloqueios[s.id]).map((s) => ({ titulo: s.titulo, motivo: bloqueios[s.id].motivo, nome: bloqueios[s.id].nome || null }));
+  return { base, lista, bloqueados };
+}
+
 // Traduz o resultado de resolverAluno() para a resposta HTTP de erro (404 = link desconhecido, 401 = precisa entrar).
 function negarAcesso(res, r) {
   return responderJSON(res, r.erro === 'aluno' ? 404 : 401, { erro: r.erro });
@@ -94,7 +120,7 @@ const server = http.createServer(async (req, res) => {
       const { senha } = await lerCorpo(req);
       if (senha !== SENHA_PAINEL) return responderJSON(res, 403, { erro: 'senha' });
       const alunos = await db.execute('SELECT * FROM alunos ORDER BY criado_em DESC');
-      const sessoes = await db.execute('SELECT id, aluno_id, titulo, criada_em, finalizada_em, vista_em, data_sessao FROM sessoes ORDER BY criada_em DESC');
+      const sessoes = await db.execute('SELECT id, aluno_id, titulo, criada_em, finalizada_em, vista_em, data_sessao, origem FROM sessoes ORDER BY criada_em DESC');
       return responderJSON(res, 200, { alunos: alunos.rows, sessoes: sessoes.rows, acessos: await acesso.contarAcessosAtivos(db), notion_configurado: notion.configurado() });
     }
     if (rota === '/api/criar-sessao' && req.method === 'POST') {
@@ -121,7 +147,7 @@ const server = http.createServer(async (req, res) => {
       if (sessao_id) {
         sessao = await db.execute({ sql: 'SELECT * FROM sessoes WHERE id = ? AND aluno_id = ?', args: [sessao_id, alunoId] });
       } else {
-        sessao = await db.execute({ sql: 'SELECT * FROM sessoes WHERE aluno_id = ? ORDER BY criada_em DESC LIMIT 1', args: [alunoId] });
+        sessao = await db.execute({ sql: `SELECT * FROM sessoes WHERE aluno_id = ? AND (origem IS NULL OR origem <> 'pratica') ORDER BY criada_em DESC LIMIT 1`, args: [alunoId] });
       }
       if (sessao.rows.length === 0) return responderJSON(res, 404, { erro: 'sessao', nome: aluno.rows[0].nome });
       const s = sessao.rows[0];
@@ -152,7 +178,7 @@ const server = http.createServer(async (req, res) => {
       const codigo = url.searchParams.get('codigo');
       const quem = await acesso.resolverAluno(db, req, codigo);
       if (quem.erro) return negarAcesso(res, quem);
-      const sessoes = await db.execute({ sql: 'SELECT id, titulo, criada_em, finalizada_em FROM sessoes WHERE aluno_id = ? ORDER BY criada_em DESC', args: [quem.aluno.id] });
+      const sessoes = await db.execute({ sql: `SELECT id, titulo, criada_em, finalizada_em FROM sessoes WHERE aluno_id = ? AND (origem IS NULL OR origem <> 'pratica') ORDER BY criada_em DESC`, args: [quem.aluno.id] });
       return responderJSON(res, 200, { nome: quem.aluno.nome, publico: quem.aluno.publico || null, via: quem.via, sessoes: sessoes.rows });
     }
       if (rota === '/api/renomear-aluno' && req.method === 'POST') {
@@ -263,9 +289,47 @@ const server = http.createServer(async (req, res) => {
         return responderJSON(res, 502, { erro: 'notion' });
       }
     }
+    // ---- Praticar o que vimos (Etapa 9): exercícios do Banco de Códigos sugeridos pela última aula ----
+    if (rota === '/api/pratica' && req.method === 'GET') {
+      const quem = await acesso.resolverAluno(db, req, url.searchParams.get('codigo'));
+      if (quem.erro) return negarAcesso(res, quem);
+      if (!notion.configurado() || !quem.aluno.notion_aluno_id || quem.aluno.pratica_desligada) return responderJSON(res, 200, { disponivel: false });
+      try {
+        const p = await praticasDoAluno(quem.aluno);
+        // só o necessário vai ao aluno: título em inglês, tema e tipo do exercício (nada de nomes, notas ou ids de outros alunos)
+        const lista = p.lista.slice(0, 3).map((s) => ({ id: s.id, titulo: s.tituloAluno, ling: s.ling, tipos: s.tipos, andamento: !!s.sessaoId, sessao_id: s.sessaoId || null }));
+        return responderJSON(res, 200, { disponivel: lista.length > 0, sugestoes: lista, tema: p.base ? p.base.ling.concat(p.base.ling.length ? [] : p.base.temas).slice(0, 3) : [] });
+      } catch (e) {
+        console.error('[PRATICA] falha ao sugerir:', e.codigo || '', String(e.message || e));
+        return responderJSON(res, 200, { disponivel: false }); // a prática é um extra: se falhar, o resto do app segue normal
+      }
+    }
+    if (rota === '/api/pratica/abrir' && req.method === 'POST') {
+      const { codigo, id } = await lerCorpo(req);
+      const quem = await acesso.resolverAluno(db, req, codigo);
+      if (quem.erro) return negarAcesso(res, quem);
+      if (!notion.configurado() || !quem.aluno.notion_aluno_id || quem.aluno.pratica_desligada || !id) return responderJSON(res, 403, { erro: 'nao autorizado' });
+      try {
+        const p = await praticasDoAluno(quem.aluno);
+        const s = p.lista.find((x) => x.id === id);
+        if (!s) return responderJSON(res, 403, { erro: 'nao autorizado' }); // só abre o que está mesmo sugerido para ele
+        if (s.sessaoId) return responderJSON(res, 200, { sessao_id: s.sessaoId });
+        const r = await notion.prepararCodigo(db, s);
+        if (r.erro === 'verificacao') return responderJSON(res, 503, { erro: 'tente_depois' });
+        if (r.erro) {
+          await notion.registrarBloqueioPratica(db, s.id, { motivo: r.erro, nome: r.nome || null, titulo: s.titulo });
+          return responderJSON(res, 422, { erro: 'indisponivel' });
+        }
+        const ins = await db.execute({ sql: 'INSERT INTO sessoes (aluno_id, titulo, conteudo_html, data_sessao, criada_em, origem, fonte_id) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [quem.aluno.id, escaparHtml(s.tituloAluno), r.html, null, new Date().toISOString(), 'pratica', s.id] });
+        return responderJSON(res, 200, { sessao_id: Number(ins.lastInsertRowid) });
+      } catch (e) {
+        console.error('[PRATICA] falha ao abrir:', e.codigo || '', String(e.message || e));
+        return responderJSON(res, 502, { erro: 'notion' });
+      }
+    }
     // Painel (senha): lista os alunos do Notion, vincula/desvincula e força uma leitura nova.
     if (rota.startsWith('/api/notion/') && req.method === 'POST') {
-      const { senha, aluno_id, notion_aluno_id } = await lerCorpo(req);
+      const { senha, aluno_id, notion_aluno_id, ligada } = await lerCorpo(req);
       if (senha !== SENHA_PAINEL) return responderJSON(res, 403, { erro: 'senha' });
       if (!notion.configurado()) return responderJSON(res, 400, { erro: 'sem_notion' });
       const acao = rota.slice('/api/notion/'.length);
@@ -287,6 +351,11 @@ const server = http.createServer(async (req, res) => {
           await guardarPublico(aluno, publicoNotion);
           return responderJSON(res, 200, { ok: true });
         }
+        // Liga/desliga as sugestões de prática para este aluno (a professora decide).
+        if (acao === 'pratica') {
+          await db.execute({ sql: 'UPDATE alunos SET pratica_desligada = ? WHERE id = ?', args: [ligada === false ? 1 : 0, aluno_id] });
+          return responderJSON(res, 200, { ok: true, ligada: ligada !== false });
+        }
         if (acao === 'sincronizar') {
           if (!aluno.notion_aluno_id) return responderJSON(res, 400, { erro: 'sem_vinculo' });
           const hoje = notion.hojeBR();
@@ -300,7 +369,17 @@ const server = http.createServer(async (req, res) => {
           if (!aluno.notion_aluno_id) return responderJSON(res, 400, { erro: 'sem_vinculo' });
           const hoje = notion.hojeBR();
           const bruto = await notion.brutoComCache(db, aluno.notion_aluno_id, hoje);
-          return responderJSON(res, 200, { ...notion.conferirJornada(bruto, hoje), desatualizado: bruto.desatualizado });
+          const conferencia = { ...notion.conferirJornada(bruto, hoje), desatualizado: bruto.desatualizado, praticaLigada: !aluno.pratica_desligada };
+          // prática: o que seria sugerido (com a pontuação) e o que está barrado — só para a professora
+          try {
+            const p = await praticasDoAluno(aluno);
+            conferencia.praticas = {
+              base: p.base ? { aula: p.base.aulaNome, data: p.base.data, ling: p.base.ling, temas: p.base.temas } : null,
+              sugestoes: p.lista.slice(0, 5).map((s) => ({ titulo: s.titulo, nivel: s.nivel, pontos: s.pontos, aberta: !!s.sessaoId })),
+              bloqueados: p.bloqueados,
+            };
+          } catch (e) { conferencia.praticas = { erro: e.codigo || 'falha' }; }
+          return responderJSON(res, 200, conferencia);
         }
         return responderJSON(res, 404, { erro: 'acao' });
       } catch (e) {

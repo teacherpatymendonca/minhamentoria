@@ -16,6 +16,7 @@ const FONTES = {
   pacotes: process.env.NOTION_DS_PACOTES || '4217fea6-5d0f-818b-b974-000b3e033aee',
   aulas: process.env.NOTION_DS_AULAS || '4217fea6-5d0f-8103-bd9a-000b385f611a',
   metas: process.env.NOTION_DS_METAS || '4217fea6-5d0f-81c0-9ebb-000bfc92b60c',
+  codigos: process.env.NOTION_DS_CODIGOS || 'f3fe3f42-b30d-4c7d-a5c4-48b860ab87d0', // Banco de Códigos — The Fluent Self
 };
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,6 +78,7 @@ const p = (pagina, nome) => (pagina && pagina.properties && pagina.properties[no
 function titulo(pg, nome) { const x = p(pg, nome); return x && x.title ? x.title.map((t) => t.plain_text).join('').trim() : ''; }
 function texto(pg, nome) { const x = p(pg, nome); return x && x.rich_text ? x.rich_text.map((t) => t.plain_text).join('').trim() : ''; }
 function checkbox(pg, nome) { const x = p(pg, nome); return !!(x && x.checkbox); }
+function multi(pg, nome) { const x = p(pg, nome); return x && x.multi_select ? x.multi_select.map((o) => o.name) : []; }
 function numero(pg, nome) { const x = p(pg, nome); return x && typeof x.number === 'number' ? x.number : null; }
 function selecao(pg, nome) { const x = p(pg, nome); return x && x.select ? x.select.name : null; }
 function data(pg, nome) { const x = p(pg, nome); return x && x.date ? { inicio: x.date.start || null, fim: x.date.end || null } : null; }
@@ -94,13 +96,16 @@ const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''
 async function prepararTabelasNotion(db) {
   try { await db.execute('ALTER TABLE alunos ADD COLUMN notion_aluno_id TEXT'); } catch (e) {}
   try { await db.execute('ALTER TABLE alunos ADD COLUMN publico TEXT'); } catch (e) {} // cópia do "Público" do Notion, para o visual
+  try { await db.execute('ALTER TABLE alunos ADD COLUMN pratica_desligada INTEGER DEFAULT 0'); } catch (e) {} // 1 = sem sugestões de prática
+  try { await db.execute('ALTER TABLE sessoes ADD COLUMN origem TEXT'); } catch (e) {}   // NULL = da professora; 'pratica' = aberta pelo aluno
+  try { await db.execute('ALTER TABLE sessoes ADD COLUMN fonte_id TEXT'); } catch (e) {} // id do código no Banco de Códigos
   await db.execute('CREATE TABLE IF NOT EXISTS cache_notion (chave TEXT PRIMARY KEY, valor TEXT NOT NULL, atualizado_em TEXT NOT NULL)');
 }
 
-async function comCache(db, chave, gerar, { forcar = false } = {}) {
+async function comCache(db, chave, gerar, { forcar = false, ttlMin = TTL_MIN } = {}) {
   const r = await db.execute({ sql: 'SELECT valor, atualizado_em FROM cache_notion WHERE chave = ?', args: [chave] });
   const guardado = r.rows[0];
-  const fresco = guardado && guardado.atualizado_em > new Date(Date.now() - TTL_MIN * 60000).toISOString();
+  const fresco = guardado && guardado.atualizado_em > new Date(Date.now() - ttlMin * 60000).toISOString();
   if (guardado && fresco && !forcar) return { ...JSON.parse(guardado.valor), desatualizado: false };
   try {
     const novo = await gerar();
@@ -162,7 +167,7 @@ async function lerPagina(id) { return chamar('GET', `/pages/${id}`); }
 async function lerCadastro(notionAlunoId, estrito = false) {
   try {
     const pg = await lerPagina(notionAlunoId);
-    return { publico: selecao(pg, 'Público'), tipo: selecao(pg, 'Tipo') };
+    return { publico: selecao(pg, 'Público'), tipo: selecao(pg, 'Tipo'), nivel: selecao(pg, 'Nível') };
   } catch (e) {
     if (estrito || e.codigo === 'sem_notion' || e.codigo === 'sem_acesso') throw e;
     return { publico: undefined, tipo: undefined };
@@ -177,14 +182,14 @@ const mesmoId = (a, b) => String(a || '').replace(/-/g, '').toLowerCase() === St
 // chamada ao Notion. Só aceita links http/https.
 const TTL_MATERIAL_H = 24;
 async function lerMaterial(db, id) {
-  const chave = 'mat:' + id;
+  const chave = 'mat2:' + id; // mat2: guarda também as etiquetas (conteúdo linguístico, tema, nível) usadas nas sugestões de prática
   const r = await db.execute({ sql: 'SELECT valor, atualizado_em FROM cache_notion WHERE chave = ?', args: [chave] });
   const guardado = r.rows[0];
   if (guardado && guardado.atualizado_em > new Date(Date.now() - TTL_MATERIAL_H * 3600000).toISOString()) return JSON.parse(guardado.valor);
   try {
     const pg = await lerPagina(id);
     const url = link(pg, 'Link do arquivo');
-    const mat = url ? { titulo: titulo(pg, 'Título do material'), url } : null;
+    const mat = { titulo: titulo(pg, 'Título do material'), url, ling: multi(pg, 'Conteúdo linguístico'), temas: multi(pg, 'Tema/Assunto'), nivel: selecao(pg, 'Nível') };
     await db.execute({ sql: 'INSERT INTO cache_notion (chave, valor, atualizado_em) VALUES (?, ?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em', args: [chave, JSON.stringify(mat), new Date().toISOString()] });
     return mat;
   } catch (e) {
@@ -280,7 +285,7 @@ async function lerBruto(db, notionAlunoId, hoje) {
   const idsMateriais = [...new Set(aulasComMaterial.flatMap((a) => a.materiaisIds))].slice(0, MAX_MATERIAIS);
   const materiais = await lerMateriais(db, idsMateriais);
 
-  return { publico: cadastro.publico, tipo: cadastro.tipo, alunoNotionId: notionAlunoId, pacote, aulas, arcos, materiais, metas };
+  return { publico: cadastro.publico, tipo: cadastro.tipo, nivel: cadastro.nivel, alunoNotionId: notionAlunoId, pacote, aulas, arcos, materiais, metas };
 }
 
 // ---- metas do semestre ----
@@ -407,7 +412,7 @@ function montarJornada(bruto, hoje) {
       resumo: a.resumo,
       licao: a.licao,
       arco: a.arcoId && bruto.arcos[a.arcoId] ? { id: a.arcoId, ...bruto.arcos[a.arcoId] } : null,
-      materiais: a.materiaisIds.map((id) => bruto.materiais[id]).filter(Boolean),
+      materiais: a.materiaisIds.map((id) => bruto.materiais[id]).filter((m) => m && m.url).map((m) => ({ titulo: m.titulo, url: m.url })),
       gravacao: a.alunosN > 1 && a.gravacao ? a.gravacao : null,
       faltou: faltouNaAula(a, bruto.alunoNotionId),
     })),
@@ -451,11 +456,165 @@ function conferirJornada(bruto, hoje) {
   };
 }
 
-const chaveBruto = (notionAlunoId) => 'bruto4:' + notionAlunoId; // bruto4: formato da Etapa 8 (inclui status do arco e recado do semestre)
+// ---- Praticar o que vimos (Etapa 9) ----
+// Sugere exercícios do Banco de Códigos a partir das etiquetas da última aula (Conteúdo linguístico e Tema dos
+// materiais usados nela). Só entram códigos marcados "Reaproveitável?" (o seu sinal de que servem a outros alunos).
+const NIVEIS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+const TIPOS_FORA = ['Slides', 'Poster', 'Study Guide', 'Outro']; // não são exercícios para praticar
+const TTL_BANCO_MIN = 60;
+const MAX_CODIGO = 1500000;  // trava de tamanho do HTML importado (1,5 MB)
+
+async function lerBancoCodigos() {
+  const linhas = await consultar(FONTES.codigos, { property: 'Reaproveitável?', checkbox: { equals: true } });
+  return {
+    codigos: linhas.map((l) => ({
+      id: l.id,
+      titulo: titulo(l, 'Título do código'),
+      nivel: selecao(l, 'Nível'),
+      ling: multi(l, 'Conteúdo linguístico'),
+      temas: multi(l, 'Tema/Assunto'),
+      tipo: selecao(l, 'Tipo'),
+      tiposEx: multi(l, 'Tipo de exercício'),
+      alunosIds: relacao(l, 'Aluno(s)'), // para quem o código foi feito (nunca vai para o aluno)
+      criado: ((data(l, 'Data de criação') || {}).inicio) || String(l.created_time || '').slice(0, 10),
+    })).filter((c) => c.titulo),
+  };
+}
+const bancoComCache = (db, opcoes) => comCache(db, 'banco:codigos', lerBancoCodigos, { ttlMin: TTL_BANCO_MIN, ...opcoes });
+
+// Pontos pelo nível: criança só pega "Children"; adulto/adolescente pega o próprio nível ou um abaixo (e "Todos os níveis").
+function bonusNivel(nivelAluno, nivelCodigo, publico) {
+  if (publico === 'Criança') return nivelCodigo === 'Children' ? 2 : nivelCodigo === 'Todos os níveis' ? 1 : null;
+  if (nivelCodigo === 'Children' || nivelCodigo === 'TOEFL') return null;
+  if (nivelCodigo === 'Todos os níveis') return 1;
+  const a = NIVEIS.indexOf(nivelAluno);
+  const c = NIVEIS.indexOf(nivelCodigo);
+  if (a < 0 || c < 0) return null;
+  return c === a ? 2 : c === a - 1 ? 1 : null;
+}
+
+// Etiquetas da última aula: a mais recente (entre as 3 últimas) cujos materiais têm Conteúdo linguístico ou Tema.
+function baseDaUltimaAula(bruto, hoje) {
+  for (const a of aulasVisiveis(bruto.aulas, hoje).slice(0, 3)) {
+    const mats = (a.materiaisIds || []).map((id) => bruto.materiais[id]).filter(Boolean);
+    const ling = [...new Set(mats.flatMap((m) => m.ling || []))];
+    const temas = [...new Set(mats.flatMap((m) => m.temas || []))];
+    if (ling.length || temas.length) return { aulaNome: a.nome, data: a.data, ling, temas };
+  }
+  return null;
+}
+
+// Título em inglês para o aluno: só a parte antes do primeiro travessão ("Simple Past Practice — leitura..." vira
+// "Simple Past Practice"), sem parênteses no fim. Se não sobrar nada útil, usa o conteúdo linguístico.
+function tituloParaAluno(c) {
+  const t = String(c.titulo || '').split(/\s+[—–]\s+/)[0].replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (t.length >= 4 && t.length <= 80) return t;
+  return (c.ling && c.ling.length ? c.ling.join(' · ') : 'Practice');
+}
+
+// Função pura (testável): devolve a base usada e TODAS as sugestões em ordem de pontos.
+function sugerirPraticas(bruto, banco, hoje) {
+  const base = baseDaUltimaAula(bruto, hoje);
+  if (!base) return { base: null, sugestoes: [] };
+  const sugestoes = [];
+  for (const c of (banco && banco.codigos) || []) {
+    if (TIPOS_FORA.includes(c.tipo)) continue;
+    if ((c.alunosIds || []).some((id) => mesmoId(id, bruto.alunoNotionId))) continue; // feito para este aluno
+    const bn = bonusNivel(bruto.nivel, c.nivel, bruto.publico);
+    if (bn === null) continue;
+    const l = (c.ling || []).filter((x) => base.ling.includes(x)).length;
+    const t = (c.temas || []).filter((x) => base.temas.includes(x)).length;
+    if (base.ling.length ? l < 1 : t < 1) continue;
+    sugestoes.push({ id: c.id, titulo: c.titulo, tituloAluno: tituloParaAluno(c), ling: c.ling || [], tipos: c.tiposEx || [], nivel: c.nivel, pontos: 3 * l + t + bn, criado: c.criado || '', alunosIds: c.alunosIds || [] }); // alunosIds: só para a trava de nome; nunca vai ao aluno
+  }
+  sugestoes.sort((a, b) => b.pontos - a.pontos || String(b.criado).localeCompare(String(a.criado)) || a.titulo.localeCompare(b.titulo));
+  // sem repetir o mesmo título na tela do aluno (fica o de mais pontos)
+  const vistos = new Set();
+  const unicas = sugestoes.filter((s) => { const k = s.tituloAluno.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
+  return { base, sugestoes: unicas };
+}
+
+// Códigos que não puderam ir para o aluno (sem código na página, grande demais ou citando nome): ficam fora das sugestões por 24h
+// e aparecem na conferência do painel, para a professora corrigir no Notion.
+const PREFIXO_BLOQ = 'pratica:bloq:';
+async function bloqueiosPratica(db) {
+  const r = await db.execute({ sql: 'SELECT chave, valor, atualizado_em FROM cache_notion WHERE chave LIKE ?', args: [PREFIXO_BLOQ + '%'] });
+  const limite = new Date(Date.now() - 24 * 3600000).toISOString();
+  const mapa = {};
+  for (const g of r.rows) if (g.atualizado_em > limite) mapa[String(g.chave).slice(PREFIXO_BLOQ.length)] = JSON.parse(g.valor);
+  return mapa;
+}
+async function registrarBloqueioPratica(db, id, info) {
+  await db.execute({ sql: 'INSERT INTO cache_notion (chave, valor, atualizado_em) VALUES (?, ?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em', args: [PREFIXO_BLOQ + id, JSON.stringify(info), new Date().toISOString()] });
+}
+
+// ---- ler o código dentro da página do Banco de Códigos ----
+async function listarFilhos(id) {
+  const saida = [];
+  let cursor;
+  for (let i = 0; i < 10; i++) {
+    const r = await chamar('GET', `/blocks/${id}/children?page_size=100${cursor ? '&start_cursor=' + encodeURIComponent(cursor) : ''}`);
+    saida.push(...(r.results || []));
+    if (!r.has_more) break;
+    cursor = r.next_cursor;
+  }
+  return saida;
+}
+
+// Junta o texto de todos os blocos de código da página (e de blocos dentro de toggles/colunas, até 2 níveis).
+async function lerCodigo(pageId) {
+  const partes = [];
+  let chamadas = 0;
+  async function varrer(id, nivel) {
+    for (const b of await listarFilhos(id)) {
+      if (b.type === 'code') partes.push(((b.code && b.code.rich_text) || []).map((t) => t.plain_text).join(''));
+      else if (b.has_children && nivel < 2 && chamadas++ < 15) await varrer(b.id, nivel + 1);
+    }
+  }
+  await varrer(pageId, 0);
+  return partes.join('\n').trim() || null;
+}
+
+// Trava de privacidade: um código reaproveitável não pode citar (no texto que o aluno lê) o nome de quem ele foi feito.
+const PALAVRAS_IGNORADAS = new Set(['dos', 'das', 'del', 'dal', 'van', 'von', 'the', 'and']);
+function citaNome(html, nomes) {
+  const texto = semAcento(String(html).replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' '));
+  for (const nome of nomes || []) {
+    for (const parte of semAcento(nome).split(/\s+/).filter((x) => x.length >= 3 && !PALAVRAS_IGNORADAS.has(x))) {
+      if (new RegExp('\\b' + parte.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(texto)) return nome;
+    }
+  }
+  return null;
+}
+
+async function lerNomeAluno(db, id) {
+  const chave = 'nome:' + id;
+  const r = await db.execute({ sql: 'SELECT valor, atualizado_em FROM cache_notion WHERE chave = ?', args: [chave] });
+  const g = r.rows[0];
+  if (g && g.atualizado_em > new Date(Date.now() - 24 * 3600000).toISOString()) return JSON.parse(g.valor);
+  const nome = titulo(await lerPagina(id), 'Nome');
+  await db.execute({ sql: 'INSERT INTO cache_notion (chave, valor, atualizado_em) VALUES (?, ?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em', args: [chave, JSON.stringify(nome), new Date().toISOString()] });
+  return nome;
+}
+
+// Lê o código de uma sugestão e confere se pode ir para o aluno. { html } ou { erro: 'sem_codigo' | 'grande' | 'verificacao' | 'cita_nome', nome? }
+async function prepararCodigo(db, codigo) {
+  const html = await lerCodigo(codigo.id);
+  if (!html) return { erro: 'sem_codigo' };
+  if (html.length > MAX_CODIGO) return { erro: 'grande' };
+  let nomes;
+  try { nomes = await Promise.all((codigo.alunosIds || []).slice(0, 6).map((id) => lerNomeAluno(db, id))); }
+  catch (e) { if (e.codigo === 'sem_notion' || e.codigo === 'sem_acesso') throw e; return { erro: 'verificacao' }; } // sem conseguir conferir, não libera
+  const citado = citaNome(html, nomes.filter(Boolean));
+  return citado ? { erro: 'cita_nome', nome: citado } : { html };
+}
+
+const chaveBruto = (notionAlunoId) => 'bruto5:' + notionAlunoId; // bruto5: formato da Etapa 9 (inclui nível do aluno e etiquetas dos materiais)
 const brutoComCache = (db, notionAlunoId, hoje, opcoes) => comCache(db, chaveBruto(notionAlunoId), () => lerBruto(db, notionAlunoId, hoje), opcoes);
 
 module.exports = {
   configurado, prepararTabelasNotion, listarAlunosNotion, sugerirVinculo, brutoComCache, montarJornada, montarRelatorio, conferirJornada, lerPublico, hojeBR,
+  bancoComCache, sugerirPraticas, prepararCodigo, tituloParaAluno, citaNome, bonusNivel, bloqueiosPratica, registrarBloqueioPratica,
   // para testes:
   usarBuscaDeTeste, lerBruto, FONTES,
 };
