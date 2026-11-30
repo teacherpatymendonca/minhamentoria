@@ -254,7 +254,7 @@ async function lerBruto(db, notionAlunoId, hoje) {
       id: l.id,
       nome: titulo(l, 'Aula'),
       data: d && d.inicio,
-      situacao: selecao(l, 'Situação'),
+      situacao: selecao(l, 'Situação') || selecao(l, 'Realizada'), // no Notion real a coluna se chama "Realizada"; aceita os dois nomes
       topicos: texto(l, 'Tópicos trabalhados'),
       resumo: texto(l, 'Resumo para o aluno'),
       licao: texto(l, 'Lição de casa / homework'),
