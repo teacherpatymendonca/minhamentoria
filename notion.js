@@ -238,7 +238,8 @@ async function lerBruto(db, notionAlunoId, hoje) {
 
   const pacotes = linhasPacotes.map((l) => {
     const per = data(l, 'Período');
-    return { nome: titulo(l, 'Pacote'), contratadas: numero(l, 'Aulas contratadas'), porSemana: numero(l, 'Aulas por semana'), semestre: selecao(l, 'Semestre'), status: selecao(l, 'Status'), inicio: per && per.inicio, fim: per && per.fim };
+    // "Recado do semestre" é opcional: se a propriedade não existir no banco, vem vazio (ver o relatório do semestre).
+    return { nome: titulo(l, 'Pacote'), contratadas: numero(l, 'Aulas contratadas'), porSemana: numero(l, 'Aulas por semana'), semestre: selecao(l, 'Semestre'), status: selecao(l, 'Status'), inicio: per && per.inicio, fim: per && per.fim, recado: texto(l, 'Recado do semestre') };
   });
   const pacote = escolherPacote(pacotes);
 
@@ -269,7 +270,7 @@ async function lerBruto(db, notionAlunoId, hoje) {
   for (const id of [...new Set(visiveis.map((a) => a.arcoId).filter(Boolean))]) {
     try {
       const pg = await lerPagina(id);
-      arcos[id] = { nome: titulo(pg, 'Arco'), objetivo: texto(pg, 'Objetivo do arco') };
+      arcos[id] = { nome: titulo(pg, 'Arco'), objetivo: texto(pg, 'Objetivo do arco'), status: selecao(pg, 'Status') }; // status: "unidades concluídas" do relatório
     } catch (e) { if (e.codigo === 'sem_notion' || e.codigo === 'sem_acesso') throw e; }
   }
   const aulasComMaterial = [
@@ -303,6 +304,52 @@ function montarMetas(bruto, hoje) {
     return { id: l.id, nome: l.marco, conquistado, dataConquista: conquistado ? (l.data || null) : null, recado: conquistado ? l.recado : '' };
   });
   return { meta: (linhas.find((l) => l.meta) || {}).meta || '', marcos, conquistados: marcos.filter((m) => m.conquistado).length, total: marcos.length };
+}
+
+// ---- relatório do semestre (aparece só perto do fim do pacote) ----
+const DIAS_ANTES_DO_FIM = 14; // o relatório abre 14 dias antes do fim do período do pacote e continua disponível depois
+
+const ordinalEn = (n) => (n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th');
+
+// "Temas trabalhados": os tópicos das aulas, sem repetição, na ordem em que apareceram. Só separa por "·", "•", "|",
+// ";" ou quebra de linha (vírgula não separa, porque costuma fazer parte do próprio tópico).
+function extrairTemas(aulas) {
+  const vistos = new Set();
+  const saida = [];
+  [...aulas].sort((a, b) => String(a.data || '').localeCompare(String(b.data || ''))).forEach((a) => {
+    String(a.topicos || '').split(/\s*[·•|;\n]\s*/).map((t) => t.trim()).filter((t) => t.length >= 2 && t.length <= 80).forEach((t) => {
+      const k = t.toLowerCase();
+      if (!vistos.has(k)) { vistos.add(k); saida.push(t); }
+    });
+  });
+  return saida.slice(0, 40);
+}
+
+// Visão do ALUNO. null = ainda não é hora (ou o pacote não tem data de fim).
+function montarRelatorio(bruto, hoje) {
+  const p = bruto.pacote;
+  if (!p || !p.fim) return null;
+  const abreEm = regras.somarDias(String(p.fim).slice(0, 10), -DIAS_ANTES_DO_FIM);
+  if (String(hoje) < abreEm) return null;
+
+  const dadas = bruto.aulas.filter((a) => (a.situacao === 'Realizada' || a.situacao === 'Reposição') && (!a.data || a.data.slice(0, 10) <= hoje));
+  const presentes = dadas.filter((a) => !faltouNaAula(a, bruto.alunoNotionId)); // só as aulas de que ELE participou
+  const unidades = [...new Set(dadas.map((a) => a.arcoId).filter(Boolean))].map((id) => bruto.arcos[id]).filter(Boolean);
+  const concluidas = unidades.filter((u) => u.status === 'Concluído').map((u) => ({ nome: u.nome, objetivo: u.objetivo }));
+  const m = montarMetas(bruto, hoje);
+  const n = numeroSemestre(p.semestre);
+  const ano = String(p.fim).slice(0, 4);
+  return {
+    titulo: n ? `${ordinalEn(n)} semester ${ano}` : `Semester ${ano}`,
+    inicio: p.inicio || null,
+    fim: p.fim,
+    aulas: presentes.filter((a) => a.situacao === 'Realizada').length,
+    reposicoes: presentes.filter((a) => a.situacao === 'Reposição').length,
+    unidades: { concluidas, total: unidades.length },
+    metas: m ? { meta: m.meta, conquistados: m.conquistados, total: m.total, marcos: m.marcos.map((x) => ({ nome: x.nome, conquistado: x.conquistado, dataConquista: x.dataConquista })) } : null,
+    temas: extrairTemas(dadas),
+    recado: p.recado || '',
+  };
 }
 
 // Avisos para a professora (o que provavelmente ficou esquecido no Notion).
@@ -349,6 +396,7 @@ function montarJornada(bruto, hoje) {
     publico: bruto.publico,
     pacote,
     metas: montarMetas(bruto, hoje),
+    relatorio: montarRelatorio(bruto, hoje),
     reposicoes: cls.reposicoes,
     aulas: aulasVisiveis(bruto.aulas, hoje).map((a) => ({
       id: a.id,
@@ -371,8 +419,18 @@ function conferirJornada(bruto, hoje) {
   const cls = classificarBruto(bruto, hoje);
   const p = bruto.pacote;
   const sem = metasDoSemestre(bruto, hoje);
+  const rel = montarRelatorio(bruto, hoje);
   return {
     hoje,
+    relatorio: {
+      temFim: !!(p && p.fim),
+      abreEm: p && p.fim ? regras.somarDias(String(p.fim).slice(0, 10), -DIAS_ANTES_DO_FIM) : null,
+      fim: p && p.fim ? p.fim : null,
+      disponivel: !!rel,
+      temRecado: !!(p && p.recado),
+      unidadesConcluidas: rel ? rel.unidades.concluidas.length : null,
+      temas: rel ? rel.temas.length : null,
+    },
     metas: {
       semestre: sem.alvo,
       meta: (sem.linhas.find((l) => l.meta) || {}).meta || '',
@@ -393,11 +451,11 @@ function conferirJornada(bruto, hoje) {
   };
 }
 
-const chaveBruto = (notionAlunoId) => 'bruto3:' + notionAlunoId; // bruto3: formato da Etapa 7 (inclui as metas)
+const chaveBruto = (notionAlunoId) => 'bruto4:' + notionAlunoId; // bruto4: formato da Etapa 8 (inclui status do arco e recado do semestre)
 const brutoComCache = (db, notionAlunoId, hoje, opcoes) => comCache(db, chaveBruto(notionAlunoId), () => lerBruto(db, notionAlunoId, hoje), opcoes);
 
 module.exports = {
-  configurado, prepararTabelasNotion, listarAlunosNotion, sugerirVinculo, brutoComCache, montarJornada, conferirJornada, lerPublico, hojeBR,
+  configurado, prepararTabelasNotion, listarAlunosNotion, sugerirVinculo, brutoComCache, montarJornada, montarRelatorio, conferirJornada, lerPublico, hojeBR,
   // para testes:
   usarBuscaDeTeste, lerBruto, FONTES,
 };

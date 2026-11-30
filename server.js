@@ -8,6 +8,7 @@ const path = require('path');
 const { createClient } = require('@libsql/client');
 const acesso = require('./acesso');
 const notion = require('./notion');
+const { gerarPdf, nomeDoArquivo } = require('./relatorio-pdf');
 
 const db = process.env.TURSO_URL
   ? createClient({ url: process.env.TURSO_URL, authToken: process.env.TURSO_TOKEN })
@@ -232,6 +233,29 @@ const server = http.createServer(async (req, res) => {
         return responderJSON(res, 502, { erro: 'notion' });
       }
     }
+    // Relatório do semestre em PDF (Etapa 8): só do próprio aluno, e só quando o relatório já está disponível.
+    if (rota === '/api/relatorio.pdf' && req.method === 'GET') {
+      const quem = await acesso.resolverAluno(db, req, url.searchParams.get('codigo'));
+      if (quem.erro) return negarAcesso(res, quem);
+      if (!notion.configurado() || !quem.aluno.notion_aluno_id) return responderJSON(res, 404, { erro: 'sem_relatorio' });
+      try {
+        const hoje = notion.hojeBR();
+        const bruto = await notion.brutoComCache(db, quem.aluno.notion_aluno_id, hoje);
+        const relatorio = notion.montarRelatorio(bruto, hoje);
+        if (!relatorio) return responderJSON(res, 404, { erro: 'sem_relatorio' });
+        const pdf = await gerarPdf(relatorio, { nome: quem.aluno.nome });
+        res.writeHead(200, {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${nomeDoArquivo(quem.aluno.nome, relatorio.titulo)}"`,
+          'Content-Length': pdf.length,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(pdf);
+      } catch (e) {
+        console.error('[RELATORIO] falha:', e.codigo || '', String(e.message || e));
+        return responderJSON(res, 502, { erro: 'notion' });
+      }
+    }
     // Painel (senha): lista os alunos do Notion, vincula/desvincula e força uma leitura nova.
     if (rota.startsWith('/api/notion/') && req.method === 'POST') {
       const { senha, aluno_id, notion_aluno_id } = await lerCorpo(req);
@@ -337,7 +361,7 @@ const server = http.createServer(async (req, res) => {
     // A URL do link do e-mail leva o token: nada pode vazar por "Referer" (Referrer-Policy) nem ser indexado.
     if (rota === '/entrar') { return servirArquivo(res, 'entrar.html', null, { 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' }); }
     // Home, Journey e Goals: a mesma página decide o que mostrar pelo endereço.
-    if (rota === '/home' || rota === '/journey' || rota === '/goals') { return servirArquivo(res, 'app.html'); }
+    if (rota === '/home' || rota === '/journey' || rota === '/goals' || rota === '/report') { return servirArquivo(res, 'app.html'); }
     // Arquivos compartilhados do menu e do tema (lista fechada: nada fora dela é servido).
     if (rota === '/menu.js') { return servirArquivo(res, 'menu.js', 'application/javascript; charset=utf-8'); }
     if (rota === '/tema.css') { return servirArquivo(res, 'tema.css', 'text/css; charset=utf-8'); }

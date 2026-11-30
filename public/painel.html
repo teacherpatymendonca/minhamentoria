@@ -540,7 +540,17 @@ async function conferirNotion(alunoId){
          ...mm.avisos.map(a => '   ⚠ ' + a)].join('\n')
       : `Meta do ${mm.semestre}º semestre: nenhum marco cadastrado (a aba Goals fica "em breve").${outros}`;
   }
-  await modalAlerta(cab + '\n\n' + (metasTxt ? metasTxt + '\n\n' : '') + linhas);
+  // Relatório do semestre (Etapa 8): quando abre para o aluno e o que entra nele.
+  let relTxt = '';
+  if(c.relatorio){
+    const rr = c.relatorio;
+    relTxt = !rr.temFim
+      ? 'Relatório do semestre: o pacote não tem data de fim em "Período", então o relatório não aparece.'
+      : `Relatório do semestre: ${rr.disponivel ? 'DISPONÍVEL agora' : 'abre em ' + dmy(rr.abreEm)} (14 dias antes do fim do pacote, ${dmy(rr.fim)}).`
+        + (rr.disponivel ? ` Unidades concluídas: ${rr.unidadesConcluidas}; temas listados: ${rr.temas}.` : '')
+        + (rr.temRecado ? ' Recado do semestre: cadastrado.' : ' Recado do semestre: não cadastrado (opcional: crie uma propriedade de texto chamada "Recado do semestre" no banco Pacotes 2027).');
+  }
+  await modalAlerta(cab + '\n\n' + (metasTxt ? metasTxt + '\n\n' : '') + (relTxt ? relTxt + '\n\n' : '') + linhas);
 }
 
 async function sincronizarNotion(alunoId){

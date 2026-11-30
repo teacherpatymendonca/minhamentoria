@@ -8,6 +8,7 @@
     "start": "node server.js"
   },
   "dependencies": {
-    "@libsql/client": "^0.14.0"
+    "@libsql/client": "^0.14.0",
+    "pdfkit": "^0.21.0"
   }
 }

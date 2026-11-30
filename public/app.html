@@ -85,6 +85,19 @@ try{
   .mini-cartao{background:var(--amber-3); border-radius:var(--raio-caixa); padding:12px 16px; box-shadow:var(--sombra-card); color:var(--charcoal);}
   .mini-data{display:block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-amber);}
   .mini-topicos{display:block; font-size:14px; color:var(--cinza-texto,#6b7178);}
+  .cartao.destaque{background:var(--amber-1); border-top-width:6px;}
+  .numeros{display:grid; grid-template-columns:repeat(2, 1fr); gap:12px; margin:0 0 20px 0;}
+  .numero-card{background:var(--amber-3); border-radius:var(--raio-card); padding:18px 12px; text-align:center; box-shadow:var(--sombra-card); border-top:4px solid var(--amber-bold);}
+  .numero-valor{display:block; font-family:var(--font-display); font-weight:900; font-size:36px; line-height:1.1; color:var(--charcoal);}
+  .numero-rotulo{display:block; font-family:var(--font-label); font-weight:700; font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-amber); margin-top:4px;}
+  [data-tema="infantil"] .numero-rotulo{font-size:14px; letter-spacing:0.01em; text-transform:none;}
+  .marcos-lista{margin:12px 0 0 0;} .marcos-lista .marco{box-shadow:none; background:transparent; padding:10px 0; margin:0;}
+  .chips{list-style:none; display:flex; flex-wrap:wrap; gap:8px; padding:0; margin:6px 0 0 0;}
+  .chips li{background:var(--amber-1); color:var(--ink-amber); border-radius:var(--raio-pilula); padding:6px 14px; font-family:var(--font-label); font-weight:700; font-size:14px;}
+  .baixar{text-align:center; margin:8px 0 18px 0;} .baixar .suave{margin:10px 0 0 0; color:var(--cor-cabecalho); opacity:.8; font-size:14px;}
+  .botao-inativo{opacity:.55; cursor:default;}
+  .voltar{text-align:center; margin:0 0 8px 0;} .voltar a{color:var(--cor-cabecalho); opacity:.85; font-size:14px;}
+  .centro{text-align:center;}
   .festa{font-family:var(--font-display); font-weight:800; font-size:17px; color:var(--ink-amber); margin:4px 0 0 0 !important;}
   /* Marcos da meta: ✓ nos conquistados; no visual divertido, uma estrela (colorida = conquistada, cinza = ainda por vir) */
   .marcos{list-style:none; margin:0 0 20px 0; padding:0;}
@@ -133,7 +146,7 @@ const NOME_PROFESSOR = 'Teacher Paty Mendonça';
 const params = new URLSearchParams(location.search);
 const codigo = params.get('codigo');
 const demo = params.get('demo') === '1';
-const secao = ({ '/home':'home', '/journey':'journey', '/goals':'goals' })[location.pathname.replace(/\/+$/, '')] || 'home';
+const secao = ({ '/home':'home', '/journey':'journey', '/goals':'goals', '/report':'report' })[location.pathname.replace(/\/+$/, '')] || 'home';
 
 function ehInfantil(){ return document.documentElement.getAttribute('data-tema') === 'infantil'; }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
@@ -183,6 +196,23 @@ const T = {
   reposCanceladaDetalhePrazo: (prazo) => `Let's find a new time together, by ${prazo}.`,
   pacoteReposicoes: (n) => `${n} make-up ${n === 1 ? 'lesson' : 'lessons'} to schedule`,
   ate: (d) => `by ${d}`,
+  relatorioPagina: 'Semester report',
+  relatorioKicker: 'Semester report',
+  relatorioTitulo: (t) => `Your ${t} report is ready`,
+  relatorioTexto: 'See how far you have come: your lessons, your goal and everything you have learned.',
+  relatorioAbrir: 'Open my report',
+  relatorioBaixar: 'Download as PDF',
+  relatorioDica: 'The PDF is saved on your device, so you can keep it or share it with your family.',
+  relatorioAmostraDica: 'Sample data: the real PDF is made from your lessons.',
+  relatorioEmBreveTitulo: 'Your semester report is on its way',
+  relatorioEmBreveTexto: "It shows up near the end of the semester, with your lessons, your goal and everything you've learned.",
+  relAulas: 'Lessons attended',
+  relRepos: 'Make-up lessons',
+  relUnidades: 'Units completed',
+  relMarcos: () => ehInfantil() ? 'Stars won' : 'Milestones reached',
+  relMeta: 'My goal',
+  relTemas: 'Topics covered',
+  voltarHome: 'Back to home',
   goalsKicker: () => ehInfantil() ? 'My big goal' : 'Your goal this semester',
   goalsSemTexto: 'Your goal for this semester',
   goalsErroTitulo: "We couldn't load your goals",
@@ -302,7 +332,7 @@ async function iniciar(){
     dados = await r.json();
   }catch(e){ mostrarMsg(T.erro); return; }
   aplicarPublico(dados.publico);
-  if(secao === 'home' || secao === 'journey' || secao === 'goals'){ await carregarJornada(); }
+  if(secao === 'home' || secao === 'journey' || secao === 'goals' || secao === 'report'){ await carregarJornada(); }
   render();
 }
 
@@ -331,6 +361,17 @@ const JORNADA_DEMO = {
       { id:'m3', nome:'Understand a short travel story', conquistado:false, dataConquista:null, recado:'' },
       { id:'m4', nome:'Tell a friend about my trip', conquistado:false, dataConquista:null, recado:'' }
     ]
+  },
+  relatorio: {
+    titulo: '1st semester 2027', inicio: '2027-02-01', fim: '2027-07-15', aulas: 27, reposicoes: 3,
+    unidades: { total: 3, concluidas: [{ nome: 'Travel English', objetivo: 'Talk about trips and ask for help while travelling.' }, { nome: 'Daily life and routines', objetivo: '' }] },
+    metas: { meta: 'Plan and take a trip in English', conquistados: 3, total: 4, marcos: [
+      { nome: 'Introduce myself and talk about my routine', conquistado: true, dataConquista: '2027-03-02' },
+      { nome: 'Book a hotel room and ask for help', conquistado: true, dataConquista: '2027-03-16' },
+      { nome: 'Understand a short travel story', conquistado: true, dataConquista: '2027-05-04' },
+      { nome: 'Tell a friend about my trip', conquistado: false, dataConquista: null }] },
+    temas: ['Present simple', 'Daily routines', 'Present perfect for experiences', 'Asking for directions', 'Check-in vocabulary', 'Polite requests', 'Booking a room', 'Past simple', 'Prepositions of place'],
+    recado: 'You worked so hard this semester, and it shows! Your confidence when speaking grew a lot. I am proud of you.'
   },
   reposicoes: [
     { tipo:'falta', dataAula:'2027-03-10', prazo:'2027-04-09', agendadaEm:null },
@@ -537,11 +578,50 @@ function viewGoals(){
   <ol class="marcos">${m.marcos.map((x, i) => marcoItem(x, i === proximo)).join('')}</ol>`;
 }
 
+// ---- Relatório do semestre: só aparece perto do fim do semestre (o servidor decide; sem ele, relatorio é null) ----
+const hrefApp = (caminho) => caminho + (codigo ? '?codigo=' + encodeURIComponent(codigo) : '');
+
+// Cartão em destaque (Home e Journey) que leva ao relatório.
+function cartaoRelatorio(){
+  const j = jornadaOk();
+  if(!j || !j.relatorio) return '';
+  return `<div class="cartao destaque">
+    ${demo ? `<span class="amostra">${esc(T.amostra)}</span>` : ''}
+    <p class="rotulo">${esc(T.relatorioKicker)}</p>
+    <h2>${esc(T.relatorioTitulo(j.relatorio.titulo))}</h2>
+    <p class="suave">${esc(T.relatorioTexto)}</p>
+    <a class="botao" href="${esc(hrefApp('/report'))}">${esc(T.relatorioAbrir)}</a></div>`;
+}
+
+function viewRelatorio(){
+  const voltar = `<p class="voltar"><a href="${esc(hrefApp('/home'))}">← ${esc(T.voltarHome)}</a></p>`;
+  if(dados.jornadaErro) return cartaoEmBreve('🌤️', T.jornadaErroTitulo, T.jornadaErroTexto) + voltar;
+  const j = jornadaOk();
+  const r = j && j.relatorio;
+  if(!r) return cartaoEmBreve('🎓', T.relatorioEmBreveTitulo, T.relatorioEmBreveTexto) + voltar;
+  const caixas = [{ n: r.aulas, t: T.relAulas }, { n: r.reposicoes, t: T.relRepos }];
+  if(r.unidades && r.unidades.total > 0) caixas.push({ n: r.unidades.concluidas.length, t: T.relUnidades });
+  if(r.metas) caixas.push({ n: `${r.metas.conquistados}/${r.metas.total}`, t: T.relMarcos() });
+  const numeros = `<div class="numeros">${caixas.map(c => `<div class="numero-card"><span class="numero-valor">${esc(c.n)}</span><span class="numero-rotulo">${esc(c.t)}</span></div>`).join('')}</div>`;
+  const meta = r.metas ? `<div class="cartao"><p class="rotulo">${esc(T.relMeta)}</p><h2>${esc(r.metas.meta || T.goalsSemTexto)}</h2>
+    <ol class="marcos marcos-lista">${r.metas.marcos.map(x => marcoItem({ ...x, recado: '' }, false)).join('')}</ol></div>` : '';
+  const unidades = r.unidades && r.unidades.concluidas.length ? `<div class="cartao"><p class="rotulo">${esc(T.relUnidades)}</p>
+    <ul class="passos">${r.unidades.concluidas.map(u => `<li><span class="ico" aria-hidden="true">🎓</span><div><strong>${esc(u.nome)}</strong>${u.objetivo ? `<span class="det">${esc(u.objetivo)}</span>` : ''}</div></li>`).join('')}</ul></div>` : '';
+  const temas = r.temas && r.temas.length ? `<div class="cartao"><p class="rotulo">${esc(T.relTemas)}</p>
+    <ul class="chips">${r.temas.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '';
+  const recado = r.recado ? `<div class="cartao"><blockquote class="recado"><span class="rotulo mini">${esc(T.recado)}</span>${textoLongo(r.recado)}</blockquote></div>` : '';
+  const pdfHref = '/api/relatorio.pdf' + (codigo ? '?codigo=' + encodeURIComponent(codigo) : '');
+  const baixar = demo
+    ? `<span class="botao botao-inativo" title="${esc(T.relatorioAmostraDica)}">⬇ ${esc(T.relatorioBaixar)}</span><p class="suave centro">${esc(T.relatorioAmostraDica)}</p>`
+    : `<a class="botao" href="${esc(pdfHref)}">⬇ ${esc(T.relatorioBaixar)}</a><p class="suave centro">${esc(T.relatorioDica)}</p>`;
+  return `${demo ? `<p class="aviso-amostra"><span class="amostra">${esc(T.amostra)}</span></p>` : ''}${numeros}${meta}${unidades}${temas}${recado}<div class="baixar">${baixar}</div>${voltar}`;
+}
+
 function viewJourney(){
   if(dados.jornadaErro) return cartaoEmBreve('🌤️', T.jornadaErroTitulo, T.jornadaErroTexto);
   const j = jornadaOk();
   if(!j) return cartaoEmBreve('🧭', T.journeyCartao, T.journeyTexto);
-  return cartaoPacote() + cartaoReposicoes() + linhaDoTempo(j.aulas || []);
+  return cartaoRelatorio() + cartaoPacote() + cartaoReposicoes() + linhaDoTempo(j.aulas || []);
 }
 
 function cartaoProximos(){
@@ -566,10 +646,15 @@ function render(){
   } else if(secao === 'goals'){
     titulo = T.goalsTitulo();
     corpo = viewGoals();
+  } else if(secao === 'report'){
+    const r = jornadaOk() && jornadaOk().relatorio;
+    titulo = T.relatorioPagina;
+    subtitulo = r ? r.titulo : '';
+    corpo = viewRelatorio();
   } else {
     titulo = T.oi(primeiroNome);
     subtitulo = T.boasVindas;
-    corpo = cartaoExercicios() + cartaoPacote() + cartaoProximos();
+    corpo = cartaoRelatorio() + cartaoExercicios() + cartaoPacote() + cartaoProximos();
   }
   const sair = dados.via === 'sessao'
     ? `<p class="sair"><button type="button" class="link-sair" onclick="sair()">${esc(T.sair)}</button></p>` : '';
