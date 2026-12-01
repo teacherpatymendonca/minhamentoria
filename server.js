@@ -9,6 +9,18 @@ const { createClient } = require('@libsql/client');
 const acesso = require('./acesso');
 const notion = require('./notion');
 
+// TRAVA DA PREVIEW: nas previews da Vercel (branches de teste) o app só inicia se o banco tiver "teste" no nome.
+// Assim, mesmo que uma variável da Vercel seja configurada errado, a preview nunca toca nos dados reais dos alunos.
+if (process.env.VERCEL_ENV === 'preview' && process.env.TURSO_URL && !/teste/i.test(process.env.TURSO_URL)) {
+  console.error(
+    '\n[ERRO] Esta é uma PREVIEW da Vercel, mas o banco configurado (TURSO_URL) não tem "teste" no nome.\n' +
+    'Por segurança o app se recusa a iniciar, para não usar os dados reais dos alunos.\n\n' +
+    'Na Vercel: Settings → Environment Variables → confira se TURSO_URL e TURSO_TOKEN do ambiente Preview (branch app-2027)\n' +
+    'apontam para o banco de teste (o nome do banco precisa conter "teste", por exemplo "fluent-self-teste").\n'
+  );
+  process.exit(1);
+}
+
 const db = process.env.TURSO_URL
   ? createClient({ url: process.env.TURSO_URL, authToken: process.env.TURSO_TOKEN })
   : createClient({ url: 'file:app.db' });
