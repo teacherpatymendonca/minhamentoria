@@ -419,6 +419,18 @@ function montarJornada(bruto, hoje) {
   };
 }
 
+// Avisos de "pacote incompleto" (só para a professora): o que falta no pacote e o que o app fez no lugar.
+function avisosDoPacote(p) {
+  if (!p) return [];
+  const a = [];
+  if (p.contratadas == null) a.push('Falta "Aulas contratadas": não dá para contar quantas restam, e o aluno não vê o cartão do pacote.');
+  if (p.porSemana == null) a.push('Falta "Aulas por semana": assumi SEM limite de reposições por mês.');
+  if (!p.inicio) a.push('Falta o início do "Período": contei TODAS as aulas do aluno, de qualquer data, como se fossem deste pacote.');
+  if (!p.fim) a.push('Falta o fim do "Período": o relatório do semestre não aparece para o aluno.');
+  if (p.status !== 'Ativo') a.push(`O pacote usado está com Status "${p.status || 'vazio'}" (não é "Ativo"): usei o mais recente porque nenhum está Ativo.`);
+  return a;
+}
+
 // Visão da PROFESSORA (painel): como cada aula entrou na conta, incluindo a exceção. Nunca vai para o aluno.
 function conferirJornada(bruto, hoje) {
   const cls = classificarBruto(bruto, hoje);
@@ -445,6 +457,7 @@ function conferirJornada(bruto, hoje) {
     },
     tipo: bruto.tipo || 'Individual',
     pacote: p ? { nome: p.nome, contratadas: p.contratadas, porSemana: p.porSemana, inicio: p.inicio, fim: p.fim } : null,
+    avisosPacote: avisosDoPacote(p),
     consumidas: cls.consumidas,
     restam: p && p.contratadas != null ? Math.max(p.contratadas - cls.consumidas, 0) : null,
     limiteMensal: cls.limiteMensal,

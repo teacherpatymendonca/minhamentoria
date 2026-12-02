@@ -526,8 +526,13 @@ async function conferirNotion(alunoId){
   const r = await chamarNotion('conferir', { aluno_id: alunoId });
   if(!r.ok){ await modalAlerta(await erroNotion(r)); return; }
   const c = await r.json();
-  const cab = [
-    c.pacote ? `${c.pacote.nome || 'Pacote'}: ${c.consumidas} de ${c.pacote.contratadas} aulas consumidas, restam ${c.restam}.` : 'Sem pacote cadastrado no Notion para este aluno.',
+  const avisosPacote = (c.avisosPacote || []).length ? '⚠ PACOTE INCOMPLETO\n' + c.avisosPacote.map(x => '   • ' + x).join('\n') + '\n\n' : '';
+  const cab = avisosPacote + [
+    c.pacote
+      ? (c.pacote.contratadas != null
+          ? `${c.pacote.nome || 'Pacote'}: ${c.consumidas} de ${c.pacote.contratadas} aulas consumidas, restam ${c.restam}.`
+          : `${c.pacote.nome || 'Pacote'}: ${c.consumidas} aula(s) consumida(s) (sem total: falta "Aulas contratadas").`)
+      : 'Sem pacote cadastrado no Notion para este aluno.',
     `Tipo: ${c.tipo}. Limite: ${c.limiteMensal ? c.limiteMensal + ' reposição(ões) por mês' + (c.pacote && c.pacote.porSemana != null ? ` (${c.pacote.porSemana} aula(s) por semana)` : '') : 'sem limite (falta "Aulas por semana" no pacote)'}.`,
     `Hoje: ${dmy(c.hoje)}${c.desatualizado ? ' (o Notion não respondeu agora; usei a última cópia)' : ''}.`,
   ].join('\n');
