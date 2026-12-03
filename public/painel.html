@@ -431,9 +431,14 @@ function blocoAcesso(a){
   const botaoExigir = a.acesso_encerrado_em ? '' : (a.exige_login
     ? `<button class="ghost" onclick="exigirLogin(${a.id}, false)">Voltar a aceitar o link antigo</button>`
     : `<button class="ghost" onclick="exigirLogin(${a.id}, true)">Exigir login por e-mail</button>`);
+  const em = dadosPainel.email || {};
+  const envioTxt = em.ligado
+    ? `✉️ Envio de e-mail ligado (remetente: ${escH(em.remetente)}).`
+    : '⚠ Envio de e-mail desligado neste ambiente (falta a chave do Resend). O botão "Enviar link de acesso" mostra o link para você copiar e mandar por outro meio.';
   return `<div class="acesso-box" onclick="event.stopPropagation()">
     <p><strong>Acesso por e-mail:</strong> ${emailTxt}</p>
     <p class="small">${status}</p>
+    <p class="small">${envioTxt}</p>
     <div class="aluno-acoes">
       <button class="ghost" onclick="definirEmail(${a.id})">${a.email ? 'Trocar e-mail' : 'Cadastrar e-mail'}</button>
       <button class="ghost" onclick="enviarLinkAcesso(${a.id})" ${a.email && !a.acesso_encerrado_em ? '' : 'disabled'}>Enviar link de acesso</button>
@@ -616,10 +621,14 @@ async function enviarLinkAcesso(alunoId){
   const d = await r.json();
   if(d.enviado){ await modalAlerta(`Link enviado para ${a.email}. Ele vale por 30 minutos e só funciona uma vez.`); return; }
   if(d.link){
+    const motivos = {
+      sem_provedor: 'O envio de e-mail ainda não está ligado neste ambiente (falta a chave do Resend, RESEND_API_KEY, na Vercel), então não mandei o e-mail.',
+      dominio_nao_verificado: 'O Resend ainda não verificou o domínio teacherpatymendonca.com.br (em resend.com/domains ele precisa estar "Verified"), então o e-mail não saiu.',
+      chave_invalida: 'O Resend recusou a chave (RESEND_API_KEY está errada, apagada ou sem permissão de envio), então o e-mail não saiu.',
+      limite: 'O Resend pediu para esperar um pouco (muitos envios seguidos), então o e-mail não saiu.',
+    };
     await modalFormulario([{ chave: 'link', label: 'Link de acesso (copie e envie por outro meio)', valor: d.link }],
-      { mensagem: d.motivo === 'sem_provedor'
-          ? 'O envio de e-mail ainda não está configurado neste ambiente, então não mandei o e-mail. Este link vale por 30 minutos e só funciona uma vez:'
-          : 'Não consegui enviar o e-mail agora. Este link vale por 30 minutos e só funciona uma vez; você pode enviá-lo por outro meio:',
+      { mensagem: (motivos[d.motivo] || 'Não consegui enviar o e-mail agora.') + ' Este link vale por 30 minutos e só funciona uma vez; você pode enviá-lo por outro meio:',
         confirmarTexto: 'Fechar' });
     return;
   }

@@ -162,17 +162,37 @@ function montarEmail(itens) {
   return { assunto, html, texto };
 }
 
+// Remetente: o endereço do domínio da professora. Só a CHAVE do Resend (RESEND_API_KEY) precisa ser configurada;
+// EMAIL_REMETENTE é opcional (para trocar o endereço sem mexer no código).
+const REMETENTE_PADRAO = 'The Fluent Self <acesso@teacherpatymendonca.com.br>';
+const remetente = () => process.env.EMAIL_REMETENTE || REMETENTE_PADRAO;
+
+// Para o painel mostrar se o envio está ligado (nunca devolve a chave).
+function estadoEmail() { return { ligado: !!process.env.RESEND_API_KEY, remetente: remetente() }; }
+
+// Traduz a recusa do Resend para um motivo que o painel sabe explicar.
+function motivoDaFalha(status, corpo) {
+  if (/not verified|verify your domain/i.test(corpo)) return 'dominio_nao_verificado';
+  if (status === 401 || /api key is invalid|invalid_api_key|restricted/i.test(corpo)) return 'chave_invalida';
+  if (status === 429) return 'limite';
+  return 'falha';
+}
+
 async function enviarEmail({ para, assunto, html, texto }) {
   const chave = process.env.RESEND_API_KEY;
-  const de = process.env.EMAIL_REMETENTE;
-  if (!chave || !de) return { enviado: false, motivo: 'sem_provedor' };
+  if (!chave) return { enviado: false, motivo: 'sem_provedor' };
   try {
-    const r = await fetch('https://api.resend.com/emails', {
+    const base = process.env.RESEND_API_BASE || 'https://api.resend.com'; // RESEND_API_BASE só existe para os testes automáticos
+    const r = await fetch(base + '/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + chave, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: de, to: [para], subject: assunto, html, text: texto }),
+      body: JSON.stringify({ from: remetente(), to: [para], subject: assunto, html, text: texto }),
     });
-    if (!r.ok) { console.error('[EMAIL] falha ao enviar:', r.status, (await r.text().catch(() => '')).slice(0, 300)); return { enviado: false, motivo: 'falha' }; }
+    if (!r.ok) {
+      const corpo = (await r.text().catch(() => '')).slice(0, 300);
+      console.error('[EMAIL] falha ao enviar:', r.status, corpo);
+      return { enviado: false, motivo: motivoDaFalha(r.status, corpo) };
+    }
     return { enviado: true };
   } catch (e) {
     console.error('[EMAIL] erro de rede:', String(e));
@@ -216,5 +236,5 @@ module.exports = {
   COOKIE, SESSAO_DIAS, LINK_VALIDADE_MIN,
   prepararTabelasAcesso, lerCookie, cookieDeSessao, cookieApagar,
   resolverAluno, consumirLink, sairDaSessao, revogarTudo, apagarDadosDeAcesso, contarAcessosAtivos,
-  pedirLinkPorEmail, enviarLinkDoPainel,
+  pedirLinkPorEmail, enviarLinkDoPainel, estadoEmail,
 };

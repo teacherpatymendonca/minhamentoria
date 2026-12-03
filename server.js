@@ -133,7 +133,7 @@ const server = http.createServer(async (req, res) => {
       if (senha !== SENHA_PAINEL) return responderJSON(res, 403, { erro: 'senha' });
       const alunos = await db.execute('SELECT * FROM alunos ORDER BY criado_em DESC');
       const sessoes = await db.execute('SELECT id, aluno_id, titulo, criada_em, finalizada_em, vista_em, data_sessao, origem FROM sessoes ORDER BY criada_em DESC');
-      return responderJSON(res, 200, { alunos: alunos.rows, sessoes: sessoes.rows, acessos: await acesso.contarAcessosAtivos(db), notion_configurado: notion.configurado() });
+      return responderJSON(res, 200, { alunos: alunos.rows, sessoes: sessoes.rows, acessos: await acesso.contarAcessosAtivos(db), notion_configurado: notion.configurado(), email: acesso.estadoEmail() });
     }
     if (rota === '/api/criar-sessao' && req.method === 'POST') {
       const { senha, aluno_id, titulo, conteudo_html, data_sessao } = await lerCorpo(req);
