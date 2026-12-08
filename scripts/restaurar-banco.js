@@ -58,19 +58,38 @@ if (process.env.TURSO_URL && destino === process.env.TURSO_URL && !sobrescrever)
   console.log(`\nDestino: ${existentes.length ? existentes.length + ' tabela(s) existente(s)' : 'vazio'}${sobrescrever && comDados.length ? ' — VAI SER SOBRESCRITO' : ''}.`);
   if (!executar) { console.log('\n(Simulação: nada foi alterado. Para restaurar de verdade, rode de novo com --executar.)\n'); return; }
 
-  await db.execute('PRAGMA foreign_keys = OFF');
+  // O Turso confere as ligações entre tabelas (aluno -> sessões -> respostas): por isso apaga os "filhos" primeiro e
+  // cria/insere os "pais" primeiro. A ordem sai dos REFERENCES que estão no próprio backup.
+  const dependeDe = {};
   for (const n of nomes) {
+    const refs = [...String(backup.tabelas[n].sql).matchAll(/REFERENCES\s+["`]?(\w+)/gi)].map((m) => m[1]).filter((x) => x !== n && nomes.includes(x));
+    dependeDe[n] = [...new Set(refs)];
+  }
+  const paisPrimeiro = [];
+  const visitado = new Set();
+  const visita = (n, pilha) => { if (visitado.has(n) || pilha.includes(n)) return; dependeDe[n].forEach((d) => visita(d, [...pilha, n])); visitado.add(n); paisPrimeiro.push(n); };
+  nomes.forEach((n) => visita(n, []));
+  for (const n of [...paisPrimeiro].reverse()) if (existentes.includes(n)) await db.execute(`DROP TABLE "${n}"`);
+  for (const n of paisPrimeiro) {
     const t = backup.tabelas[n];
-    if (existentes.includes(n)) await db.execute(`DROP TABLE "${n}"`);
     await db.execute(t.sql);
     const linhas = t.linhas;
-    for (let i = 0; i < linhas.length; i += 50) {
-      const lote = linhas.slice(i, i + 50);
+    // envia em lotes pequenos em TAMANHO (as sessões têm HTML grande): no máximo ~400 KB ou 50 linhas por vez
+    let lote = []; let bytes = 0;
+    const enviar = async () => {
+      if (!lote.length) return;
       await db.batch(lote.map((l) => {
         const cols = Object.keys(l);
         return { sql: `INSERT INTO "${n}" (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, args: cols.map((c) => l[c]) };
       }), 'write');
+      lote = []; bytes = 0;
+    };
+    for (const l of linhas) {
+      const tam = JSON.stringify(l).length;
+      if (lote.length && (bytes + tam > 400000 || lote.length >= 50)) await enviar();
+      lote.push(l); bytes += tam;
     }
+    await enviar();
   }
   for (const sql of backup.indices || []) { try { await db.execute(sql); } catch (e) { /* índice já existe */ } }
 

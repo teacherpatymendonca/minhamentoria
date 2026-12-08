@@ -30,7 +30,21 @@ O app novo **só acrescenta** colunas e tabelas ao banco (não apaga nada). Mesm
 - `.env.producao`: arquivo **em branco** na pasta do projeto, para você preencher. O git ignora (não vai para o GitHub).
 - A pasta `backups\` também é ignorada pelo git.
 
-### Passo a passo do backup
+### Jeito mais simples (recomendado, testado em 08/12/2026): baixar o arquivo do Turso
+Sem token e sem `.env.producao`:
+1. **[VOCÊ]** No **seu navegador normal**, abra `https://app.turso.tech/teacherpatymendonca/databases/paty-mendonca`, role até **Export Database** e clique em **Download SQLite File**. O arquivo `paty-mendonca.db` cai em Downloads.
+2. **[VOCÊ ou EU]** Copie o arquivo para `backups\` e rode (PowerShell, na pasta do projeto):
+   ```
+   Copy-Item $HOME\Downloads\paty-mendonca.db backups\paty-mendonca-AAAA-MM-DD.db
+   $env:TURSO_URL = "file:backups/paty-mendonca-AAAA-MM-DD.db"
+   node scripts/backup-banco.js
+   ```
+   Deve aparecer **"Backup conferido e salvo"**, com as linhas de cada tabela. Em 08/12/2026 o banco real tinha **alunos 21, sessoes 65, respostas 726**.
+3. Para restaurar, use o `.json` gerado (seção "Como restaurar" abaixo). O arquivo `.db` baixado também serve de cópia extra.
+4. O painel do navegador do app **não** consegue copiar/baixar para o Windows: faça o download no navegador normal.
+5. **Não use "Invalidate All Tokens"** no Turso: ele derruba também o token que o site real usa.
+
+### Passo a passo do backup por token (alternativa)
 1. **[VOCÊ]** No site do Turso (`turso.tech`, entrar → seu banco real), pegue:
    - o **endereço do banco** (começa com `libsql://`);
    - um **token novo** só para o backup (menu do banco → *Generate token*; se existir a opção **Read-only** / somente leitura, marque).
