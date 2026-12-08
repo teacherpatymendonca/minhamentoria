@@ -6,3 +6,6 @@ app.db
 # banco de teste e credenciais locais (nunca vao pro GitHub)
 .env*
 *.db
+
+# backups do banco (tem dados pessoais dos alunos: nunca vao pro GitHub)
+backups/
